@@ -61,6 +61,12 @@ $_ttl = (int)(getenv('FLIBUSTA_ADMIN_SESSION_TTL') ?: 14400);
 define('ADMIN_SESSION_TTL', max(300, $_ttl));
 unset($_ttl);
 
+// PDFs are extracted from the library zips into PDF_CACHE_PATH so usr.php can answer
+// byte-range requests (pdf.js then fetches only the pages it shows). A copy not
+// opened for PDF_CACHE_DAYS is removed by pdf_plain_file()'s occasional sweep.
+define('PDF_CACHE_PATH', CACHE_PATH . 'pdf/');
+define('PDF_CACHE_DAYS', max(1, (int)(getenv('FLIBUSTA_PDF_CACHE_DAYS') ?: 30)));
+
 $isTrustedClient = (TRUSTED_NET !== '') && ipInNetwork($_SERVER['REMOTE_ADDR'] ?? '', TRUSTED_NET);
 session_set_cookie_params([ 'lifetime' => $isTrustedClient ? 3600 * 24 * 365 : SESSION_TTL,
                             'path' => $webroot != "" ? $webroot : "/",

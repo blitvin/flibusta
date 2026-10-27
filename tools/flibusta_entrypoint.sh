@@ -64,6 +64,7 @@ mkdir -p /cache/covers
 mkdir -p /cache/tmp
 mkdir -p /cache/etag
 mkdir -p /cache/local
+mkdir -p /cache/pdf
 mkdir -p /cache/log
 mkdir -p /cache/login_attempts
 mkdir -p /cache/locks

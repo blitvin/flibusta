@@ -56,12 +56,40 @@ function savePage(pageNum) {
 function savePage(pageNum) {}
 <?php endif; ?>
 
-pdfjsLib.getDocument(url).promise.then(function(pdf) {
+// The indicator stays up until the first page is drawn: until then the reader
+// sees an empty canvas and would take the position for lost.
+var restoreText = <?= json_encode($savedPos > 1
+    ? 'Восстанавливаю позицию: страница ' . (int)$savedPos . '…'
+    : 'Загрузка книги…', JSON_UNESCAPED_UNICODE) ?>;
+var firstRender = true;
+document.getElementById('prev').disabled = true;
+document.getElementById('next').disabled = true;
+restoreIndicator.show(restoreText);
+
+// usr.php answers byte ranges, so pdf.js reads the header, the xref and the
+// objects of the page it draws, not the whole book. Auto-fetch is off so that it
+// does not go on to download the rest anyway; renderPage() warms the next page.
+var loadingTask = pdfjsLib.getDocument({
+    url: url,
+    rangeChunkSize: 1048576,
+    disableAutoFetch: true,
+    disableStream: true
+});
+loadingTask.onProgress = function(p) {
+    // Megabytes rather than a percentage: with ranges only a small part of the file
+    // is ever fetched, so a percentage would sit near zero and then vanish.
+    if (p.loaded > 0) {
+        restoreIndicator.update(restoreText + ' (' + (p.loaded / 1048576).toFixed(1) + ' МБ)');
+    }
+};
+loadingTask.promise.then(function(pdf) {
     thePDF = pdf;
     numPages = pdf.numPages;
     document.getElementById('pageCount').textContent = numPages;
     if (currentPage > numPages) currentPage = numPages;
     renderPage(currentPage);
+}).catch(function() {
+    restoreIndicator.error('Не удалось открыть книгу');
 });
 
 function renderPage(pageNum) {
@@ -78,8 +106,20 @@ function renderPage(pageNum) {
             renderTask = null;
         }
         renderTask = page.render({canvasContext: ctx, viewport: viewport});
-        renderTask.promise.catch(function() {});
+        renderTask.promise.then(function() {
+            if (firstRender) {
+                firstRender = false;
+                restoreIndicator.hide();
+            }
+            if (pageNum < numPages) {
+                thePDF.getPage(pageNum + 1);
+            }
+        }).catch(function() {});
         window.scrollTo(0, 0);
+    }).catch(function() {
+        if (firstRender) {
+            restoreIndicator.error('Не удалось показать страницу ' + pageNum);
+        }
     });
 }
 

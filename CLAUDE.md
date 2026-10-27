@@ -148,8 +148,10 @@ Defined in `application/init.php`:
 - `/flibusta` — main library zip archives (`LIBRARY_PATH`); mounted read-only in the
   preferred config
 - `/cache` — working data (`CACHE_PATH`): `local/` (`LOCAL_LIBRARY_PATH`, locally
-  added books), `covers/`, `authors/`, `tmp/`, `locks/`, `etag/`, `log/`,
-  `status` file, sessions
+  added books), `pdf/` (`PDF_CACHE_PATH`, PDFs extracted from the zips so
+  `usr.php` can serve byte ranges to the in-browser reader; aged out after
+  `FLIBUSTA_PDF_CACHE_DAYS`), `covers/`, `authors/`, `tmp/`, `locks/`, `etag/`,
+  `log/`, `status` file, sessions
 - `/sql` — DB dumps (`SQL_PATH`)
 - `ADMINOPLOCKFILE` = `/cache/locks/adminop.lock`, `ADMINOPSTATUSFILE` = `/cache/status`
 
@@ -239,5 +241,7 @@ line per request — the way to check that a hot path really is DB-free.
   the trusted network for readers (default 1 day) and admins (default 4 h), in
   seconds. The cookie is renewed on page views by `session_touch()`; an idle admin
   is logged out and that device's remember-me token revoked
+- `FLIBUSTA_PDF_CACHE_DAYS` — days an extracted PDF in `/cache/pdf` survives
+  without being opened (default 30)
 - `FLIBUSTA_DEBUG_DB` — `true` logs per-request DB connection/statement counts
 - `FLIBUSTA_APP_ROOT`, `TZ` — bootstrap / timezone

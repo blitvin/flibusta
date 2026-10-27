@@ -13,7 +13,7 @@ if (isset($_GET['added']) && ctype_digit($_GET['added'])) {
 	$st->execute([$addedId]);
 	if ($b = $st->fetch()) {
 		$t = htmlspecialchars($b->title, ENT_QUOTES, 'UTF-8');
-		echo "<div class='alert alert-success'>Книга «$t» добавлена: <a href='$webroot/book/view/$addedId'>открыть страницу книги</a></div>";
+		echo "<div class='alert alert-success'>Книга «{$t}» добавлена: <a href='$webroot/book/view/$addedId'>открыть страницу книги</a></div>";
 	}
 }
 

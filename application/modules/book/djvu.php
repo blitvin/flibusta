@@ -40,9 +40,17 @@ window.ViewerInstance.on(DjVu.Viewer.Events.PAGE_NUMBER_CHANGED, function() {
 });
 <?php endif; ?>
 
+// djvu.js reads the whole file before it can show any page, so for a large book the
+// reader would otherwise stare at an empty viewer and take the position for lost.
+restoreIndicator.show(<?= json_encode($current_user_id > 0 && $savedPage > 1
+	? 'Восстанавливаю позицию: страница ' . (int)$savedPage . '…'
+	: 'Загрузка книги…', JSON_UNESCAPED_UNICODE) ?>);
 window.ViewerInstance.loadDocumentByUrl(url).then(function() {
 <?php if ($current_user_id > 0 && $savedPage > 1): ?>
 	window.ViewerInstance.setPageNumber(<?= $savedPage ?>);
 <?php endif; ?>
+	restoreIndicator.hide();
+}).catch(function() {
+	restoreIndicator.error('Не удалось открыть книгу');
 });
 </script>

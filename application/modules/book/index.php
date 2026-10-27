@@ -6,6 +6,8 @@ echo "<script>var url = '$webroot/usr.php?id=$url->var1';</script>";
 if (isset($_SESSION['user_id']) && intval($_SESSION['user_id']) > 0) {
     echo "<script src='$webroot/js/position_saver.js'></script>";
 }
+// The overlay pdf.php and djvu.php show while they open the book at the saved page.
+echo "<script src='$webroot/js/restore_indicator.js'></script>";
 
 // Determine view mode: URL selector overrides preference; fallback is contentonly
 $_selector = $url->var2_str ?? '';

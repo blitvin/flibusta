@@ -12,6 +12,9 @@ session_start();
 // Book files are behind the same log-in as the catalog pages: this endpoint is
 // reached directly (and from OPDS acquisition links), not only through index.php.
 checkFileAccess($dbh, $webroot);
+// Nothing below writes the session, and the PDF reader opens a book with several
+// parallel range requests - none of them should wait on, or rewrite, the session.
+session_write_close();
 
 // Cached, and a single row - see book_meta() in functions.php.
 $book = book_meta($dbh, $id);
@@ -53,6 +56,75 @@ function send_book_headers(string $name): void {
 }
 
 /**
+ * Sends a plain file, honouring a single-range Range header.
+ *
+ * The in-browser PDF reader depends on this: with Accept-Ranges and a length,
+ * pdf.js fetches only the parts of the file it needs to draw the page being
+ * restored, instead of the whole book first. Downloads become resumable as well.
+ * Multi-range requests and a stale If-Range get the whole file (RFC 9110 allows
+ * ignoring Range); the ETag is what If-Range is compared against.
+ */
+function send_file_ranged(string $path, string $name): never {
+	$size = filesize($path);
+	$etag = '"' . dechex($size) . '-' . dechex(filemtime($path)) . '"';
+	$start = 0;
+	$end = $size - 1;
+	$partial = false;
+
+	$range = trim($_SERVER['HTTP_RANGE'] ?? '');
+	$ifRange = trim($_SERVER['HTTP_IF_RANGE'] ?? '');
+	if ($range !== '' && ($ifRange === '' || $ifRange === $etag)
+		&& preg_match('/^bytes=(\d*)-(\d*)$/', $range, $m) && ($m[1] !== '' || $m[2] !== '')) {
+		if ($m[1] === '') {
+			// bytes=-N: the last N bytes
+			$start = max(0, $size - (int)$m[2]);
+		} else {
+			$start = (int)$m[1];
+			if ($m[2] !== '') {
+				$end = min((int)$m[2], $size - 1);
+			}
+		}
+		if ($start >= $size || ($m[2] === '0' && $m[1] === '')) {
+			http_response_code(416);
+			header('Content-Range: bytes */' . $size);
+			exit;
+		}
+		// bytes=9-5 is not a valid range at all: ignored, the whole file goes out.
+		$partial = ($start <= $end);
+		if (!$partial) {
+			$start = 0;
+			$end = $size - 1;
+		}
+	}
+
+	send_book_headers($name);
+	header('Accept-Ranges: bytes');
+	header('ETag: ' . $etag);
+	if ($partial) {
+		http_response_code(206);
+		header("Content-Range: bytes $start-$end/$size");
+	}
+	$length = $end - $start + 1;
+	header('Content-Length: ' . $length);
+	if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD' || $length <= 0) {
+		exit;
+	}
+
+	while (ob_get_level() > 0) {
+		ob_end_clean();
+	}
+	$src = fopen($path, 'rb');
+	$dest = fopen('php://output', 'w');
+	if ($src !== false) {
+		fseek($src, $start);
+		stream_copy_to_stream($src, $dest, $length);
+		fclose($src);
+	}
+	fclose($dest);
+	exit;
+}
+
+/**
  * The book's file cannot be produced.
  *
  * This endpoint is followed directly by a browser (the download button on the book
@@ -71,9 +143,7 @@ function book_not_available(int $id): never {
 // 1. Check local cache (already extracted from a previous inner-zip request)
 $localPath = LOCAL_LIBRARY_PATH . intval($id) . '.' . $ext;
 if (file_exists($localPath)) {
-	send_book_headers($downloadName);
-	readfile($localPath);
-	exit;
+	send_file_ranged($localPath, $downloadName);
 }
 
 // 2. Look up the outer zip in the generated archive index (book_zip as fallback)
@@ -81,9 +151,7 @@ $zip_name = book_zip_filename($dbh, $id, 1);
 if ($zip_name === '') {
 	$localPath = fetchMissingBook(intval($id), $ext);
 	if ($localPath !== null) {
-		send_book_headers($downloadName);
-		readfile($localPath);
-		exit;
+		send_file_ranged($localPath, $downloadName);
 	}
 	book_not_available($id);
 }
@@ -97,6 +165,15 @@ if (!$zip->open($zip_name)) {
 // 3. File directly in outer zip — serve as normal.
 // Skip if fname is null or is itself a zip (libfilename already pointed at an inner zip).
 if ($fname !== null && strtolower(pathinfo($fname, PATHINFO_EXTENSION)) !== 'zip' && $zip->locateName($fname) !== false) {
+	// A PDF is extracted once so the reader can fetch it in ranges (see
+	// pdf_plain_file()); if that fails it is streamed from the zip like the rest.
+	if ($ext === 'pdf') {
+		$plainPath = pdf_plain_file(intval($id), $zip_name, $fname);
+		if ($plainPath !== null) {
+			$zip->close();
+			send_file_ranged($plainPath, $downloadName);
+		}
+	}
 	send_book_headers($downloadName);
 	$dest = fopen('php://output', 'w');
 	$src = $zip->getStream($fname);
@@ -112,17 +189,13 @@ $zip->close();
 // 4. File missing from outer zip — try inner-zip extraction
 $localPath = resolve_inner_zip_book($zip_name, intval($id), $innerZipName, $ext);
 if ($localPath !== null) {
-	send_book_headers($downloadName);
-	readfile($localPath);
-	exit;
+	send_file_ranged($localPath, $downloadName);
 }
 
 // 5. Not in local zips — try downloading from Flibusta
 $localPath = fetchMissingBook(intval($id), $ext);
 if ($localPath !== null) {
-	send_book_headers($downloadName);
-	readfile($localPath);
-	exit;
+	send_file_ranged($localPath, $downloadName);
 }
 
 http_response_code(404);

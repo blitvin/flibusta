@@ -883,7 +883,7 @@ function opds_book($b,$webroot = '') {
 			$ssq .= " ($s->seqnumb) ";
 		}
 		$sq .= $ssq;
-		echo "<link href=\"" . $x("$webroot/opds/list?seq_id=" . intval($s->seqid)) . "\" rel=\"related\" type=\"application/atom+xml\" title=\"" . $x("Все книги серии «$ssq»") . "\" />";
+		echo "<link href=\"" . $x("$webroot/opds/list?seq_id=" . intval($s->seqid)) . "\" rel=\"related\" type=\"application/atom+xml\" title=\"" . $x("Все книги серии «{$ssq}»") . "\" />";
 	}
 	if ($sq != '') {
 		$sq = "Сборник: $sq";
@@ -2029,6 +2029,105 @@ function resolve_inner_zip_book(string $outerZipPath, int $bookId, string $inner
 	} finally {
 		flock($lockFh, LOCK_UN);
 		fclose($lockFh);
+	}
+}
+
+/**
+ * A PDF as a plain file that usr.php can serve with byte ranges.
+ *
+ * pdf.js needs the cross-reference table at the end of the file before it can draw
+ * anything, so a PDF streamed out of the zip had to arrive in full before the saved
+ * page appeared - minutes, for a large scan. With a seekable file it fetches the
+ * header, the xref and the objects of that one page.
+ *
+ * A file already extracted to LOCAL_LIBRARY_PATH (inner zip, mirror download) is
+ * used as is. Otherwise the entry is copied once into PDF_CACHE_PATH, where a copy
+ * not opened for PDF_CACHE_DAYS is removed by the occasional sweep below. Returns
+ * null when the entry cannot be extracted; the caller then streams it as before.
+ */
+function pdf_plain_file(int $id, string $zipName, string $entry): ?string {
+	$localPath = LOCAL_LIBRARY_PATH . $id . '.pdf';
+	if (is_file($localPath)) {
+		return $localPath;
+	}
+	if (rand(0, 100) < 2) {
+		pdf_cache_sweep();
+	}
+
+	$path = PDF_CACHE_PATH . $id . '.pdf';
+	if (is_file($path)) {
+		pdf_cache_touch($path);
+		return $path;
+	}
+	if (!is_dir(PDF_CACHE_PATH) && !@mkdir(PDF_CACHE_PATH, 0755, true)) {
+		error_log("pdf_plain_file: cannot create " . PDF_CACHE_PATH);
+		return null;
+	}
+
+	// pdf.js opens with several parallel range requests: one extracts, the rest wait.
+	$lockFh = fopen(CACHE_PATH . 'locks/pdf_' . $id . '.lock', 'c');
+	if ($lockFh === false) {
+		return null;
+	}
+	flock($lockFh, LOCK_EX);
+
+	try {
+		clearstatcache(true, $path);
+		if (is_file($path)) {
+			return $path;
+		}
+
+		$zip = new ZipArchive();
+		if ($zip->open($zipName) !== true) {
+			return null;
+		}
+		$stat = $zip->statName($entry);
+		$src = $zip->getStream($entry);
+		if ($stat === false || $src === false) {
+			$zip->close();
+			return null;
+		}
+		$tmpPath = CACHE_PATH . 'tmp/pdf_' . $id . '_' . uniqid() . '.pdf';
+		$dst = fopen($tmpPath, 'wb');
+		$copied = ($dst !== false) ? stream_copy_to_stream($src, $dst) : false;
+		fclose($src);
+		if ($dst !== false) {
+			fclose($dst);
+		}
+		$zip->close();
+
+		// A short copy (damaged archive, full disk) must not become the cached book.
+		if ($copied !== $stat['size'] || !rename($tmpPath, $path)) {
+			error_log("pdf_plain_file: cannot extract $entry of book $id from $zipName");
+			@unlink($tmpPath);
+			return null;
+		}
+		return $path;
+	} finally {
+		flock($lockFh, LOCK_UN);
+		fclose($lockFh);
+	}
+}
+
+/** Marks a cached PDF as recently read; at most once a day, not on every range request. */
+function pdf_cache_touch(string $path): void {
+	$mtime = @filemtime($path);
+	if ($mtime !== false && $mtime < time() - 86400) {
+		@touch($path);
+	}
+}
+
+/**
+ * Removes cached PDFs not opened for PDF_CACHE_DAYS. A file being served right now
+ * survives the unlink through its open handle; the next request re-extracts it.
+ */
+function pdf_cache_sweep(): void {
+	$limit = time() - PDF_CACHE_DAYS * 86400;
+	foreach (glob(PDF_CACHE_PATH . '*.pdf') ?: [] as $f) {
+		$mtime = @filemtime($f);
+		if ($mtime !== false && $mtime < $limit) {
+			@unlink($f);
+		}
 	}
 }
 
