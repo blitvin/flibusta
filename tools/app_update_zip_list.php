@@ -1,8 +1,9 @@
 <?php
 error_reporting(E_ALL);
 include('/application/dbinit.php');
+require_once '/application/paths.php';
 
-if ($handle = opendir('/flibusta')) {
+if ($handle = opendir(LIBRARY_PATH)) {
 	$stmt = $dbh->prepare("TRUNCATE book_zip;");
 	$stmt->execute();
 
@@ -36,5 +37,5 @@ if ($handle = opendir('/flibusta')) {
 	$stmt->execute();
 	echo "Найдено ".$stmt->rowCount() . " книг не в файлах, они помечены как удаленные\n";
 	closedir($handle);
-	file_put_contents('/cache/timestamps/app_reindex',date('Y-m-d H:i:s'));
+	file_put_contents(TIMESTAPS_PATH . 'app_reindex',date('Y-m-d H:i:s'));
 }

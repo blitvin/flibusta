@@ -25,15 +25,7 @@ if (substr($appRoot, -1) !== '/') {
 if (!defined('ROOT_PATH')) {
 	define('ROOT_PATH', $appRoot);
 }
-if (!defined('CACHE_PATH')) {
-	define('CACHE_PATH', '/cache/');
-}
-if (!defined('LIBRARY_PATH')) {
-	define('LIBRARY_PATH', '/flibusta/');
-}
-if (!defined('LOCAL_LIBRARY_PATH')) {
-	define('LOCAL_LIBRARY_PATH', '/cache/local/');
-}
+require_once $appRoot . 'paths.php';
 
 require_once $appRoot . 'functions.php';
 require_once $appRoot . 'dbinit.php';
@@ -86,9 +78,9 @@ function probe_fb2_cover(string $streamPath): string {
 }
 
 echo 'zip index: ' . ZIP_INDEX_FILE . ' - ' . stamp(ZIP_INDEX_FILE) . "\n";
-echo 'covers dir: ' . CACHE_PATH . 'covers/ - '
-	. (is_writable(CACHE_PATH . 'covers') ? 'writable' : 'NOT WRITABLE by ' . get_current_user()) . "\n";
-echo 'cover archive: ' . CACHE_PATH . 'lib.b.attached.zip - ' . stamp(CACHE_PATH . 'lib.b.attached.zip') . "\n";
+echo 'covers dir: ' . COVERS_PATH . ' - '
+	. (is_writable(COVERS_PATH) ? 'writable' : 'NOT WRITABLE by ' . get_current_user()) . "\n";
+echo 'cover archive: ' . ATTACHED_PATH . 'lib.b.attached.zip - ' . stamp(ATTACHED_PATH . 'lib.b.attached.zip') . "\n";
 
 foreach ($ids as $arg) {
 	$id = (int)$arg;
@@ -146,7 +138,7 @@ foreach ($ids as $arg) {
 		}
 	}
 
-	$localFb2 = LOCAL_LIBRARY_PATH . $id . '.fb2';
+	$localFb2 = BOOK_CACHE_PATH . $id . '.fb2';
 	echo "  local copy $localFb2: " . stamp($localFb2) . "\n";
 
 	if ($type === 'fb2') {
@@ -164,13 +156,13 @@ foreach ($ids as $arg) {
 		echo "  $type: no cover is extracted from this format - only libbpics can supply one\n";
 	}
 
-	echo '  covers/' . $id . '.jpg: ' . stamp(CACHE_PATH . "covers/$id.jpg") . "\n";
-	echo '  covers/' . $id . '-small.jpg: ' . stamp(CACHE_PATH . "covers/$id-small.jpg") . "\n";
-	$marker = CACHE_PATH . "covers/$id.none";
+	echo '  covers/' . $id . '.jpg: ' . stamp(COVERS_PATH . "$id.jpg") . "\n";
+	echo '  covers/' . $id . '-small.jpg: ' . stamp(COVERS_PATH . "$id-small.jpg") . "\n";
+	$marker = COVERS_PATH . "$id.none";
 	echo '  covers/' . $id . '.none: ' . stamp($marker);
 	if (file_exists($marker)) {
 		$fresh = true;
-		foreach ([CACHE_PATH . 'lib.b.attached.zip', ZIP_INDEX_FILE, $localFb2] as $p) {
+		foreach ([ATTACHED_PATH . 'lib.b.attached.zip', ZIP_INDEX_FILE, $localFb2] as $p) {
 			if (file_exists($p) && filemtime($p) > filemtime($marker)) {
 				$fresh = false;
 				break;

@@ -1,5 +1,9 @@
 <?php
 
+// Paths and the /cache eviction helpers; functions.php is also included alone by
+// CLI tools, so it loads them itself rather than relying on init.php.
+require_once __DIR__ . '/diskcache.php';
+
 /**
  * HTML-escape a value for safe interpolation into markup.
  * Use for every DB-derived / imported string echoed into HTML.
@@ -239,8 +243,8 @@ function book_small_pg($book, $webroot='',$full = false) {
 	// A miss recorded earlier means the tile starts in its coverless layout and
 	// does not flash the empty cover box; onload/onerror below correct the guess
 	// either way, so a stale marker costs nothing.
-	$no_cover = file_exists(CACHE_PATH . "covers/$bid.none")
-		&& !file_exists(CACHE_PATH . "covers/$bid-small.jpg") ? ' no-cover' : '';
+	$no_cover = file_exists(COVERS_PATH . "$bid.none")
+		&& !file_exists(COVERS_PATH . "$bid-small.jpg") ? ' no-cover' : '';
 	echo "<div class='book-tile$no_cover rounded text-center d-flex flex-column'>";
 	echo "<a class='w-100' href='$webroot/book/view/$bid' title='$title'>";
 	// nofallback: a book without a cover gets a 404 instead of the stock
@@ -980,7 +984,7 @@ function record_login_attempt($pdo, $username,  $outcome) {
 	$stmt->execute([$_SERVER['REMOTE_ADDR'],substr($_POST['username']?? 'unknown',0, 50), 
 		substr($_SERVER['HTTP_USER_AGENT'] ?? 'unavailable',0, 512), $outcome]);
 	if ($outcome > 0) {
-		file_put_contents('/cache/login_attempts/flibusta_login_attempts.log', '[' .date('Y-m-d H:i:s') . "]: user=$username from=".$_SERVER['REMOTE_ADDR'] . " failure code=$outcome\n", FILE_APPEND | LOCK_EX);
+		file_put_contents(LOGIN_ATTEMPTS_LOG, '[' .date('Y-m-d H:i:s') . "]: user=$username from=".$_SERVER['REMOTE_ADDR'] . " failure code=$outcome\n", FILE_APPEND | LOCK_EX);
 		error_log("Flibusta Auth Failure: user=$username from = ".$_SERVER['REMOTE_ADDR']);
 	}
 }
@@ -1440,12 +1444,13 @@ function fetchMissingBook(int $id, string $ext): ?string {
 	if (!FLIBUSTA_MISSING_BOOK_DOWNLOAD || FLIBUSTA_URL === '') {
 		return null;
 	}
-	$localPath = LOCAL_LIBRARY_PATH . $id . '.' . $ext;
+	$localPath = BOOK_CACHE_PATH . $id . '.' . $ext;
 	if (file_exists($localPath)) {
+		diskcache_used($localPath);
 		return $localPath;
 	}
 
-	$lockPath = CACHE_PATH . 'locks/book_' . $id . '_' . $ext . '.lock';
+	$lockPath = LOCKS_PATH . 'book_' . $id . '_' . $ext . '.lock';
 	$lockFh = fopen($lockPath, 'c');
 	if ($lockFh === false) {
 		return null;
@@ -1458,7 +1463,7 @@ function fetchMissingBook(int $id, string $ext): ?string {
 		}
 
 		$url = FLIBUSTA_URL . '/b/' . $id . '/' . $ext;
-		$tmpPath = CACHE_PATH . 'tmp/book_' . $id . '_' . uniqid();
+		$tmpPath = CACHE_TMP_PATH . 'book_' . $id . '_' . uniqid();
 
 		$ch = curl_init($url);
 		$fh = fopen($tmpPath, 'wb');
@@ -1481,7 +1486,7 @@ function fetchMissingBook(int $id, string $ext): ?string {
 
 		// The mirror answers "not available" with an ordinary HTML page and HTTP
 		// 200, which passed every check above and was then cached in
-		// LOCAL_LIBRARY_PATH under the book's own name - so the reader was served
+		// BOOK_CACHE_PATH under the book's own name - so the reader was served
 		// a web page as the book, for good. Reject markup unless the book really
 		// is html; the fb2 sniff below is separate because fb2 is XML.
 		if (!in_array($ext, ['html', 'htm'], true)) {
@@ -1518,17 +1523,28 @@ function fetchMissingBook(int $id, string $ext): ?string {
 				error_log("fetchMissingBook: no fb2 entry found in downloaded zip for book $id");
 				return null;
 			}
+			// Through a second staging file, so the cached fb2 appears in one rename.
+			$tmpFb2 = $tmpPath . '.fb2';
 			$srcStream = $zip->getStream($foundName);
-			$dstFh = fopen($localPath, 'wb');
+			$dstFh = fopen($tmpFb2, 'wb');
 			stream_copy_to_stream($srcStream, $dstFh);
 			fclose($srcStream);
 			fclose($dstFh);
 			$zip->close();
 			@unlink($tmpPath);
+			if (!rename($tmpFb2, $localPath)) {
+				@unlink($tmpFb2);
+				return null;
+			}
+			diskcache_added((int)filesize($localPath));
 			return $localPath;
 		}
 
-		rename($tmpPath, $localPath);
+		if (!rename($tmpPath, $localPath)) {
+			@unlink($tmpPath);
+			return null;
+		}
+		diskcache_added((int)filesize($localPath));
 		return $localPath;
 	} finally {
 		flock($lockFh, LOCK_UN);
@@ -1540,8 +1556,8 @@ function fetchMissingBook(int $id, string $ext): ?string {
  * Locate a book's file and make it readable.
  *
  * Resolves the outer archive from book_zip, pre-extracts a one-book inner zip
- * into LOCAL_LIBRARY_PATH and falls back to downloading from the mirror, so
- * that afterwards the caller can read either LOCAL_LIBRARY_PATH<id>.<ext> or
+ * into BOOK_CACHE_PATH and falls back to downloading from the mirror, so
+ * that afterwards the caller can read either BOOK_CACHE_PATH<id>.<ext> or
  * the returned open ZipArchive. This is the lookup that modules/book/index.php
  * used to carry twice (once per branch) and that the /book/content route needs
  * as well.
@@ -1558,7 +1574,7 @@ function book_open_source($dbh, int $id, string $ext): ?array {
 
 	if ($zipName === '') {
 		// Not covered by any local archive — try the configured mirror. The
-		// renderers then read the downloaded file from LOCAL_LIBRARY_PATH, so an
+		// renderers then read the downloaded file from BOOK_CACHE_PATH, so an
 		// unopened ZipArchive is handed back, exactly as this branch did before.
 		if (fetchMissingBook($id, $ext) === null) {
 			return null;
@@ -1566,7 +1582,7 @@ function book_open_source($dbh, int $id, string $ext): ?array {
 		return ['status' => 'ok', 'zip' => null, 'dbFilename' => $dbFilename];
 	}
 
-	// Pre-extract any inner zip so the file is ready in LOCAL_LIBRARY_PATH before
+	// Pre-extract any inner zip so the file is ready in BOOK_CACHE_PATH before
 	// it is needed. libfilename may hold the real name (e.g. Olga_Gromyiko.fb2.zip).
 	$innerZipName = ($dbFilename && strtolower(pathinfo($dbFilename, PATHINFO_EXTENSION)) === 'zip')
 		? $dbFilename
@@ -1677,7 +1693,7 @@ function book_zip_filename($dbh, int $id, int $usr): string {
 /**
  * Turns a stored archive name into a path that can be opened.
  *
- * Current scans store the full path (/flibusta/... or /cache/local/...), but rows
+ * Current scans store the full path (/libraries/flibusta/..., /libraries/local/...), but rows
  * written by the retired tools/app_update_zip_list.php hold a bare file name, and an
  * installation that has not rescanned since the upgrade still serves those - through
  * the generated index, which build_zip_index.php copies straight out of the table.
@@ -1691,10 +1707,11 @@ function book_zip_resolve_path(string $name): string {
 	static $warned = false;
 	if (!$warned) {
 		error_log("Flibusta: archive index holds bare file names ('$name') - resolving them against "
-			. LIBRARY_PATH . ' and ' . LOCAL_LIBRARY_PATH . '; run "Сканирование ZIP" to rebuild it.');
+			. LIBRARY_PATH . ', ' . LOCAL_LIBRARY_PATH . ' and ' . DAILY_LIBRARY_PATH
+			. '; run "Сканирование ZIP" to rebuild it.');
 		$warned = true;
 	}
-	foreach ([LIBRARY_PATH, LOCAL_LIBRARY_PATH] as $dir) {
+	foreach ([LIBRARY_PATH, LOCAL_LIBRARY_PATH, DAILY_LIBRARY_PATH] as $dir) {
 		if (is_file($dir . $name)) {
 			return $dir . $name;
 		}
@@ -1943,8 +1960,9 @@ function user_favs_invalidate(int $userId): void {
 }
 
 function resolve_inner_zip_book(string $outerZipPath, int $bookId, string $innerZipName, string $ext): ?string {
-	$localPath = LOCAL_LIBRARY_PATH . $bookId . '.' . $ext;
+	$localPath = BOOK_CACHE_PATH . $bookId . '.' . $ext;
 	if (file_exists($localPath)) {
+		diskcache_used($localPath);
 		return $localPath;
 	}
 
@@ -1960,7 +1978,7 @@ function resolve_inner_zip_book(string $outerZipPath, int $bookId, string $inner
 	$outerZip->close();
 
 	// Acquire per-book exclusive lock (file created on demand, no pre-creation needed)
-	$lockPath = CACHE_PATH . 'locks/book_' . $bookId . '_' . $ext . '.lock';
+	$lockPath = LOCKS_PATH . 'book_' . $bookId . '_' . $ext . '.lock';
 	$lockFh = fopen($lockPath, 'c');
 	if ($lockFh === false) {
 		return null;
@@ -1973,7 +1991,7 @@ function resolve_inner_zip_book(string $outerZipPath, int $bookId, string $inner
 			return $localPath;
 		}
 
-		$tmpDir = CACHE_PATH . 'tmp/book_' . $bookId . '_' . uniqid();
+		$tmpDir = CACHE_TMP_PATH . 'book_' . $bookId . '_' . uniqid();
 		mkdir($tmpDir, 0755);
 
 		try {
@@ -2017,7 +2035,10 @@ function resolve_inner_zip_book(string $outerZipPath, int $bookId, string $inner
 			fclose($dstFh);
 			$innerZip->close();
 
-			rename($tmpBookPath, $localPath);
+			if (!rename($tmpBookPath, $localPath)) {
+				return null;
+			}
+			diskcache_added((int)filesize($localPath));
 			return $localPath;
 
 		} finally {
@@ -2040,23 +2061,21 @@ function resolve_inner_zip_book(string $outerZipPath, int $bookId, string $inner
  * page appeared - minutes, for a large scan. With a seekable file it fetches the
  * header, the xref and the objects of that one page.
  *
- * A file already extracted to LOCAL_LIBRARY_PATH (inner zip, mirror download) is
- * used as is. Otherwise the entry is copied once into PDF_CACHE_PATH, where a copy
- * not opened for PDF_CACHE_DAYS is removed by the occasional sweep below. Returns
+ * A file already extracted to BOOK_CACHE_PATH (inner zip, mirror download) is
+ * used as is. Otherwise the entry is copied once into PDF_CACHE_PATH, which like
+ * the rest of /cache is size-bounded by tools/cache_sweep.php (diskcache.php). Returns
  * null when the entry cannot be extracted; the caller then streams it as before.
  */
 function pdf_plain_file(int $id, string $zipName, string $entry): ?string {
-	$localPath = LOCAL_LIBRARY_PATH . $id . '.pdf';
+	$localPath = BOOK_CACHE_PATH . $id . '.pdf';
 	if (is_file($localPath)) {
+		diskcache_used($localPath);
 		return $localPath;
-	}
-	if (rand(0, 100) < 2) {
-		pdf_cache_sweep();
 	}
 
 	$path = PDF_CACHE_PATH . $id . '.pdf';
 	if (is_file($path)) {
-		pdf_cache_touch($path);
+		diskcache_used($path);
 		return $path;
 	}
 	if (!is_dir(PDF_CACHE_PATH) && !@mkdir(PDF_CACHE_PATH, 0755, true)) {
@@ -2065,7 +2084,7 @@ function pdf_plain_file(int $id, string $zipName, string $entry): ?string {
 	}
 
 	// pdf.js opens with several parallel range requests: one extracts, the rest wait.
-	$lockFh = fopen(CACHE_PATH . 'locks/pdf_' . $id . '.lock', 'c');
+	$lockFh = fopen(LOCKS_PATH . 'pdf_' . $id . '.lock', 'c');
 	if ($lockFh === false) {
 		return null;
 	}
@@ -2087,7 +2106,7 @@ function pdf_plain_file(int $id, string $zipName, string $entry): ?string {
 			$zip->close();
 			return null;
 		}
-		$tmpPath = CACHE_PATH . 'tmp/pdf_' . $id . '_' . uniqid() . '.pdf';
+		$tmpPath = CACHE_TMP_PATH . 'pdf_' . $id . '_' . uniqid() . '.pdf';
 		$dst = fopen($tmpPath, 'wb');
 		$copied = ($dst !== false) ? stream_copy_to_stream($src, $dst) : false;
 		fclose($src);
@@ -2102,32 +2121,11 @@ function pdf_plain_file(int $id, string $zipName, string $entry): ?string {
 			@unlink($tmpPath);
 			return null;
 		}
+		diskcache_added((int)$copied);
 		return $path;
 	} finally {
 		flock($lockFh, LOCK_UN);
 		fclose($lockFh);
-	}
-}
-
-/** Marks a cached PDF as recently read; at most once a day, not on every range request. */
-function pdf_cache_touch(string $path): void {
-	$mtime = @filemtime($path);
-	if ($mtime !== false && $mtime < time() - 86400) {
-		@touch($path);
-	}
-}
-
-/**
- * Removes cached PDFs not opened for PDF_CACHE_DAYS. A file being served right now
- * survives the unlink through its open handle; the next request re-extracts it.
- */
-function pdf_cache_sweep(): void {
-	$limit = time() - PDF_CACHE_DAYS * 86400;
-	foreach (glob(PDF_CACHE_PATH . '*.pdf') ?: [] as $f) {
-		$mtime = @filemtime($f);
-		if ($mtime !== false && $mtime < $limit) {
-			@unlink($f);
-		}
 	}
 }
 
@@ -2140,7 +2138,7 @@ if (!defined('COMIC_IMAGE_EXT')) {
 
 /** Where a comic's pages are unpacked. One directory per book, like an extracted book file. */
 function comic_dir(int $bookId): string {
-	return LOCAL_LIBRARY_PATH . 'comic/' . $bookId . '/';
+	return BOOK_CACHE_PATH . 'comic/' . $bookId . '/';
 }
 
 /**
@@ -2166,7 +2164,7 @@ function comic_dir_pages(string $dir): array {
 }
 
 /**
- * The pages of a cbr/cbz comic, unpacked once into /cache/local/comic/<id>/.
+ * The pages of a cbr/cbz comic, unpacked once into /cache/books/comic/<id>/.
  *
  * A comic is a plain archive of images, so "rendering" it is unpacking it and
  * serving the images in file-name order. Two archive flavours occur, and the
@@ -2187,6 +2185,7 @@ function comic_pages($dbh, int $bookId, string $ext): ?array {
 	if (is_dir($dir)) {
 		$pages = comic_dir_pages($dir);
 		if ($pages) {
+			diskcache_used($dir . $pages[0]);
 			return $pages;
 		}
 	}
@@ -2197,7 +2196,7 @@ function comic_pages($dbh, int $bookId, string $ext): ?array {
 	}
 	$archive = $src['zip'];   // the outer library archive, or null when the book came from the mirror
 
-	$lockFh = fopen(CACHE_PATH . 'locks/comic_' . $bookId . '.lock', 'c');
+	$lockFh = fopen(LOCKS_PATH . 'comic_' . $bookId . '.lock', 'c');
 	if ($lockFh === false) {
 		if ($archive !== null) {
 			$archive->close();
@@ -2215,7 +2214,7 @@ function comic_pages($dbh, int $bookId, string $ext): ?array {
 			}
 		}
 
-		$tmpDir = CACHE_PATH . 'tmp/comic_' . $bookId . '_' . uniqid();
+		$tmpDir = CACHE_TMP_PATH . 'comic_' . $bookId . '_' . uniqid();
 		if (!@mkdir($tmpDir, 0755, true)) {
 			error_log("comic_pages: cannot create $tmpDir");
 			return null;
@@ -2224,7 +2223,7 @@ function comic_pages($dbh, int $bookId, string $ext): ?array {
 		try {
 			// The comic file itself: already extracted next to the other books, or
 			// still inside the library archive.
-			$comicFile = LOCAL_LIBRARY_PATH . $bookId . '.' . $ext;
+			$comicFile = BOOK_CACHE_PATH . $bookId . '.' . $ext;
 			if (!is_file($comicFile)) {
 				if ($archive === null) {
 					error_log("comic_pages: book $bookId has neither a local file nor an archive");
@@ -2282,6 +2281,7 @@ function comic_pages($dbh, int $bookId, string $ext): ?array {
 				error_log("comic_pages: cannot install pages for book $bookId at $dir");
 				return null;
 			}
+			diskcache_added(diskcache_path_size($dir));
 			return $pages;
 
 		} finally {

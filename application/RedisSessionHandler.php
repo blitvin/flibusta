@@ -7,7 +7,7 @@
  * calls session_start() before it does anything else, so as long as sessions live
  * in Postgres *every* request opens a DB connection and runs at least a SELECT and
  * an UPSERT - a cover served from cache with a 304, a scroll-position beacon, a
- * rejected request, a download of a file already sitting in /cache/local. Moving
+ * rejected request, a download of a file already sitting in /cache/books. Moving
  * the session out is what lets those requests touch no database at all.
  *
  * Two differences from the Postgres handler, both deliberate:

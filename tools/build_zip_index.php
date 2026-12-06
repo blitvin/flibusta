@@ -1,6 +1,6 @@
 <?php
 /**
- * Builds /cache/zip_index.php from the book_zip table when it is missing.
+ * Builds /workspace/zip_index.php from the book_zip table when it is missing.
  *
  * The index is normally written by tools/update_zip_list.php as part of an
  * archive rescan. This exists for the upgrade case: an installation that already

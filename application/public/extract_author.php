@@ -10,6 +10,7 @@ header('Cache-Control: private, max-age=86400');
 
 function lastm($path) {
 	$fmtimestamp = filemtime($path);
+	diskcache_used($path);
 	if(isset($_SERVER['HTTP_IF_MODIFIED_SINCE']) && $fmtimestamp <= strtotime($_SERVER['HTTP_IF_MODIFIED_SINCE'])) {
 		header($_SERVER['SERVER_PROTOCOL'] . ' 304 Not Modified');
 		die();
@@ -36,8 +37,8 @@ if (flock($filehandle,LOCK_SH|LOCK_NB) === false) {
 	echo file_get_contents('/application/none.jpg');
 	die();
 }
-if (file_exists(CACHE_PATH . "authors/$id.jpg")) {
-	lastm(CACHE_PATH . "authors/$id.jpg");
+if (file_exists(AUTHORS_PATH . "$id.jpg")) {
+	lastm(AUTHORS_PATH . "$id.jpg");
 	die();
 }
 
@@ -48,10 +49,12 @@ $f = $stmt->fetch();
 
 if (isset($f->file)) {
 	$zip = new ZipArchive(); 
-	if ($zip->open(CACHE_PATH . "lib.a.attached.zip")) {
+	if ($zip->open(ATTACHED_PATH . "lib.a.attached.zip")) {
 		$f = $zip->getFromName($f->file);
 		if (strlen($f) > 0) {
-			file_put_contents(CACHE_PATH . "authors/$id.jpg", $f);
+			if (file_put_contents(AUTHORS_PATH . "$id.jpg", $f) !== false) {
+				diskcache_added(strlen($f));
+			}
 			echo $f;
 			die();
 		}

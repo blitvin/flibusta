@@ -42,12 +42,13 @@ gen_secret "$REPO_ROOT/secrets/flibusta_pwd.txt"           "database password"
 gen_secret "$REPO_ROOT/secrets/flibusta_app_admin_pwd.txt" "app admin password"
 
 # --- working directories -----------------------------------------------------
-# php-fpm workers run as uid 82 (www-data) and create files directly in /cache
-# and /sql. These directories are owned by you on the host, so they have to be
-# group/other writable or the app cannot write its status file or zip index.
-mkdir -p data/cache data/sql
-chmod 777 data/cache data/sql
-echo "==> Working directories ready (data/cache, data/sql)"
+# php-fpm workers run as uid 82 (www-data) and create files directly in
+# /workspace, /cache, /libraries/local and /sql. These directories are owned by
+# you on the host, so they have to be group/other writable or the app cannot
+# write its status file, zip index or cached books.
+mkdir -p data/cache data/sql data/workspace data/libraries_local
+chmod 777 data/cache data/sql data/workspace data/libraries_local
+echo "==> Working directories ready (data/cache, data/sql, data/workspace, data/libraries_local)"
 
 # --- NFS sanity check --------------------------------------------------------
 if command -v showmount > /dev/null 2>&1; then

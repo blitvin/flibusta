@@ -1,6 +1,7 @@
 # All-in-one: Postgres, nginx, Redis and the library in one file.
 #
-# Every relative path below (./cache, ./Flibusta.Net, ./secrets, ./phpdocker) is
+# Every relative path below (./cache, ./workspace, ./local_books, ./Flibusta.Net,
+# ./secrets, ./phpdocker) is
 # meant to resolve against the ROOT of the repository, and the php-fpm image is
 # built from the repository itself. Compose resolves relative paths against the
 # compose file's own directory unless told otherwise, so pass the project
@@ -77,8 +78,10 @@ services:
         depends_on:
             - redis
         volumes:
-            - './Flibusta.Net:/flibusta:ro'
+            - './Flibusta.Net:/libraries/flibusta:ro'
+            - './local_books:/libraries/local'
             - './FlibustaSQL:/sql'
+            - './workspace:/workspace'
             - './cache/:/cache'
             - flibusta_public_files:/public_mountpoint
 
@@ -105,6 +108,11 @@ services:
             # - FLIBUSTA_ALLOW_ADMIN_ACCESS_BY_HTTP=true
             - FLIBUSTA_URL=https://flibusta.is
             - FLIBUSTA_ENABLE_MISSING_BOOK_DOWNLOAD=true
+            # Size limit of /cache (K/M/G/T suffixes); unset or 0 = unlimited.
+            # Over the limit, files not opened for FLIBUSTA_CACHE_MIN_AGE_DAYS
+            # (default 30) are removed, oldest first.
+            # - FLIBUSTA_CACHE_MAX_SIZE=20G
+            # - FLIBUSTA_CACHE_MIN_AGE_DAYS=30
             # Idle session timeouts off the trusted network, in seconds: readers
             # (default one day) and admins (default 4 hours).
             # - FLIBUSTA_SESSION_TTL=86400

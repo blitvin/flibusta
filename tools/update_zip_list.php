@@ -3,9 +3,10 @@ error_reporting(E_ALL);
 include('/application/dbinit.php');
 include_once('/application/zipindex.php');
 
-define('MAIN_LIBRARY_DIR','/flibusta/');
-define('LOCAL_FILES_DIR','/cache/local/');
-define('CLEARLIST_DIR','/cache/clearlists/');
+require_once('/application/paths.php');
+// Archives are looked for in three places: the Flibusta collection (read-only),
+// the locally added one-book zips, and the daily archives. Only daily archives
+// are ever deleted here - once the main collection covers their range.
 class BooksFile {
     public function __construct (
         public int $startId,
@@ -108,90 +109,73 @@ function findMinimalCoverage(array $files ) : ?array {
     return $result;
 }
 
-function openClearlist(){
-   
-    $handle = fopen(CLEARLIST_DIR.date('Ymdhis'),"w");
+/**
+ * Adds every archive in $dir that declares an id range. Paths are stored in full,
+ * since the same file name may in principle appear in more than one directory.
+ */
+function scanArchiveDir(string $dir, bool $local, array &$fb2, array &$usr): void {
+    $handle = @opendir($dir);
+    if ($handle === false) {
+        fwrite(STDERR, "Cannot open $dir, skipping it" . PHP_EOL);
+        return;
+    }
+    while (false !== ($entry = readdir($handle))) {
+        if (strpos($entry, "-") === false || substr($entry, -4) !== ".zip") {
+            continue;
+        }
+        if (!$local && strpos($entry, "d.fb2-009") !== false) {
+            continue;
+        }
+        $range = parseArchiveRange($entry);
+        if ($range === null) {
+            fwrite(STDERR, "Skipping $dir$entry: cannot read an id range from the name" . PHP_EOL);
+            continue;
+        }
+        [$startId, $endId] = $range;
+        if (strpos($entry, "fb2") !== false) {
+            $fb2[] = new BooksFile($startId, $endId, $dir . $entry, $local);
+        } else {
+            $usr[] = new BooksFile($startId, $endId, $dir . $entry, $local);
+        }
+    }
+    closedir($handle);
 }
+
 $bookfilesfb2 = [];
 $bookfilesusr = [];
-if ($handle = opendir(MAIN_LIBRARY_DIR)) {
-    while (false !== ($entry = readdir($handle))) {   
-		if (strpos($entry, "-") !== false && substr($entry, -4) === ".zip" && strpos($entry,"d.fb2-009")=== false) {
-            $range = parseArchiveRange($entry);
-            if ($range === null) {
-                fwrite(STDERR, "Skipping $entry: cannot read an id range from the name" . PHP_EOL);
-                continue;
-            }
-            [$startId, $endId] = $range;
-
-            if (strpos($entry, "fb2") !== false) {
-                $bookfilesfb2[] = new BooksFile($startId, $endId,$entry,false);
-		    } else {
-                $bookfilesusr[] = new BooksFile($startId, $endId,$entry,false);
-            }
-        }
-    }
-}
-closedir($handle);
-
-$localfilesfb2= array();
-$localfilesUsr = array();
-if ($handle2 = opendir(LOCAL_FILES_DIR)) {
-    while (false !== ($entry = readdir($handle2))) {   
-		if (strpos($entry, "-") !== false && substr($entry, -4) === ".zip") {
-            $range = parseArchiveRange($entry);
-            if ($range === null) {
-                fwrite(STDERR, "Skipping " . LOCAL_FILES_DIR . "$entry: cannot read an id range from the name" . PHP_EOL);
-                continue;
-            }
-            [$startId, $endId] = $range;
-
-            if (strpos($entry, "fb2") !== false) {
-                $bookfilesfb2[] = new BooksFile($startId, $endId,$entry,true);
-                $localfilesfb2[$entry] = true;
-		    } else {
-                $bookfilesusr[] = new BooksFile($startId, $endId,$entry,true);
-                $localfilesUsr[$entry] = true;
-            }
-        }
-    }
-}
-
-closedir($handle2);
+scanArchiveDir(LIBRARY_PATH, false, $bookfilesfb2, $bookfilesusr);
+scanArchiveDir(LOCAL_LIBRARY_PATH, true, $bookfilesfb2, $bookfilesusr);
+scanArchiveDir(DAILY_LIBRARY_PATH, true, $bookfilesfb2, $bookfilesusr);
 
 $filteredFb2 = findMinimalCoverage($bookfilesfb2);
 $filteredUsr = findMinimalCoverage($bookfilesusr);
-$filehandle = null;
 fwrite(STDERR, "Total fb2 files :" . count($bookfilesfb2). " filtered:".count($filteredFb2).PHP_EOL);
-for($i = 0 ; $i < count($filteredFb2);$i++){
-    unset($localfilesfb2[$filteredFb2[$i]->path]);
-}
-if (count($localfilesfb2) > 0) {
-    fwrite(STDERR,"local fb2 archives to remove".PHP_EOL);
-    $filehandle = fopen(CLEARLIST_DIR.date('Ymdhis'),"w");
-    foreach($localfilesfb2 as $key=>$value) {
-        fwrite(STDERR, $key.PHP_EOL);
-        fwrite($filehandle,$key.PHP_EOL);
-        unlink(LOCAL_FILES_DIR.$key);
-    }
-}
 fwrite(STDERR,"Total usr files:" .count ($bookfilesusr)." filtered".count($filteredUsr).PHP_EOL);
 
-for($i = 0 ; $i < count($filteredUsr);$i++){
-    unset($localfilesUsr[$filteredUsr[$i]->path]);
+// Daily archives the minimal coverage no longer needs are superseded by the main
+// collection: delete them, and list their names in a clearlist. Their etags stay,
+// so update_daily.sh does not download them again while the mirror still offers
+// them; it drops the etags once the clearlist is 90 days old.
+$used = [];
+foreach (array_merge($filteredFb2, $filteredUsr) as $bookFile) {
+    $used[$bookFile->path] = true;
 }
-if (count($localfilesUsr) >0 ){
-    fwrite(STDERR,"local non fb2 archives to remove".PHP_EOL);
-    if ($filehandle !== null){
-        $filehandle = fopen(CLEARLIST_DIR.'update_daily_clearlist'.date('Ymdhis').'.txt',"w");
+$filehandle = null;
+foreach (array_merge($bookfilesfb2, $bookfilesusr) as $bookFile) {
+    if (isset($used[$bookFile->path]) || strpos($bookFile->path, DAILY_LIBRARY_PATH) !== 0) {
+        continue;
     }
-    foreach($localfilesUsr as $key=>$value) {
-        fwrite(STDERR,$key.PHP_EOL);
-         fwrite($filehandle,$key.PHP_EOL);
-        unlink(LOCAL_FILES_DIR.$key);
+    if ($filehandle === null) {
+        fwrite(STDERR, "superseded daily archives to remove" . PHP_EOL);
+        $filehandle = fopen(CLEARLIST_PATH . 'update_daily_clearlist' . date('YmdHis') . '.txt', "w");
     }
+    fwrite(STDERR, $bookFile->path . PHP_EOL);
+    if ($filehandle !== false) {
+        fwrite($filehandle, basename($bookFile->path) . PHP_EOL);
+    }
+    unlink($bookFile->path);
 }
-if ($filehandle !== null) fclose($filehandle);
+if ($filehandle) fclose($filehandle);
 //update DB
 
 $stmt = $dbh->prepare("TRUNCATE book_zip;");
@@ -204,7 +188,7 @@ $indexUsr = [];
 
 foreach($filteredFb2 as $bookFile ) {
     $stmt = $dbh->prepare("INSERT INTO book_zip (filename, start_id, end_id, usr) VALUES (:fn, :start, :end, :usr)");
-    $filepath = ($bookFile->local)? LOCAL_FILES_DIR.$bookFile->path : MAIN_LIBRARY_DIR.$bookFile->path;
+    $filepath = $bookFile->path;
     $stmt->bindParam(":fn",$filepath);
     $stmt->bindParam(":start", $bookFile->startId);
 	$stmt->bindParam(":end", $bookFile->endId);
@@ -216,7 +200,7 @@ foreach($filteredFb2 as $bookFile ) {
 
 foreach($filteredUsr as $bookFile ) {
     $stmt = $dbh->prepare("INSERT INTO book_zip (filename, start_id, end_id, usr) VALUES (:fn, :start, :end, :usr)");
-    $filepath = ($bookFile->local)? LOCAL_FILES_DIR.$bookFile->path : MAIN_LIBRARY_DIR.$bookFile->path;
+    $filepath = $bookFile->path;
     $stmt->bindParam(":fn",$filepath);
     $stmt->bindParam(":start", $bookFile->startId);
 	$stmt->bindParam(":end", $bookFile->endId);

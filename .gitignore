@@ -12,3 +12,7 @@ secrets/*
 # local development stack (dev/) - working data and machine-specific settings
 dev/data/
 dev/.env
+
+# all_in_one_config working data
+workspace/*
+local_books/*

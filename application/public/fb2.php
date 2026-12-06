@@ -59,12 +59,15 @@ function send_download_headers(string $name, string $mime, int $size): void {
 
 // Returns the path to a local .fb2 file, extracting/downloading if needed.
 function ensure_local_fb2(int $id, string $localPath, $dbh, $fname, string $innerZipName): ?string {
-	if (file_exists($localPath)) return $localPath;
+	if (file_exists($localPath)) {
+		diskcache_used($localPath);
+		return $localPath;
+	}
 
 	$zipName = book_zip_filename($dbh, $id, 0);
 
 	if ($zipName !== '') {
-		// Try inner-zip extraction (writes to LOCAL_LIBRARY_PATH and returns path)
+		// Try inner-zip extraction (writes to BOOK_CACHE_PATH and returns path)
 		$resolved = resolve_inner_zip_book($zipName, $id, $innerZipName, 'fb2');
 		if ($resolved !== null) return $resolved;
 
@@ -75,9 +78,14 @@ function ensure_local_fb2(int $id, string $localPath, $dbh, $fname, string $inne
 				if ($zip->locateName($fname) !== false) {
 					$data = $zip->getFromName($fname);
 					$zip->close();
-					if ($data !== false) {
-						file_put_contents($localPath, $data);
-						return $localPath;
+					// Staged and renamed, so a concurrent request never reads half a file.
+					$tmp = CACHE_TMP_PATH . 'fb2_' . $id . '_' . uniqid();
+					if ($data !== false && file_put_contents($tmp, $data) !== false) {
+						if (rename($tmp, $localPath)) {
+							diskcache_added(strlen($data));
+							return $localPath;
+						}
+						@unlink($tmp);
 					}
 				} else {
 					$zip->close();
@@ -104,8 +112,9 @@ if ($final_format === '') {
 		header('Pragma: public');
 	}
 
-	$localPath = LOCAL_LIBRARY_PATH . $id . '.fb2';
+	$localPath = BOOK_CACHE_PATH . $id . '.fb2';
 	if (file_exists($localPath)) {
+		diskcache_used($localPath);
 		send_fb2_headers($downloadName);
 		readfile($localPath);
 		exit;
@@ -188,7 +197,7 @@ $downloadName = $downloadBaseName . $ext;
 // ── .fb2.zip via PHP ZipArchive (no external tool needed) ────────────────────
 
 if ($final_format === 'zip') {
-	$localFb2 = ensure_local_fb2($id, LOCAL_LIBRARY_PATH . $id . '.fb2', $dbh, $fname, $innerZipName);
+	$localFb2 = ensure_local_fb2($id, BOOK_CACHE_PATH . $id . '.fb2', $dbh, $fname, $innerZipName);
 	if ($localFb2 === null || !file_exists($localFb2)) {
 		http_response_code(404);
 		echo "Book file not found";
@@ -211,14 +220,14 @@ if ($final_format === 'zip') {
 
 // ── All other formats via fbc convert ────────────────────────────────────────
 
-$localFb2 = ensure_local_fb2($id, LOCAL_LIBRARY_PATH . $id . '.fb2', $dbh, $fname, $innerZipName);
+$localFb2 = ensure_local_fb2($id, BOOK_CACHE_PATH . $id . '.fb2', $dbh, $fname, $innerZipName);
 if ($localFb2 === null || !file_exists($localFb2)) {
 	http_response_code(404);
 	echo "Book file not found";
 	exit;
 }
 
-$cacheFile = LOCAL_LIBRARY_PATH . $id . '.' . $final_format;
+$cacheFile = BOOK_CACHE_PATH . $id . '.' . $final_format;
 
 // Purge fbc log files older than one week on each conversion request.
 $_fbcLogExpiry = time() - 7 * 86400;
@@ -232,8 +241,11 @@ $lockFile = sys_get_temp_dir() . '/fbc_' . $id . '_' . $final_format . '.lock';
 $lockFp = fopen($lockFile, 'c');
 flock($lockFp, LOCK_EX);
 try {
-	if (!file_exists($cacheFile)) {
-		$tmpDir = sys_get_temp_dir() . '/fbc_' . uniqid('', true);
+	if (file_exists($cacheFile)) {
+		diskcache_used($cacheFile);
+	} else {
+		// On the cache volume, so the rename below is atomic.
+		$tmpDir = CACHE_TMP_PATH . 'fbc_' . uniqid('', true);
 		mkdir($tmpDir, 0700, true);
 		register_shutdown_function(function() use ($tmpDir) {
 			if (is_dir($tmpDir)) exec('rm -rf ' . escapeshellarg($tmpDir));
@@ -257,7 +269,13 @@ try {
 			exit;
 		}
 
-		rename($tmpOut, $cacheFile);
+		if (!rename($tmpOut, $cacheFile)) {
+			error_log("fb2.php cannot install the conversion of book $id at $cacheFile");
+			http_response_code(500);
+			echo "Conversion failed";
+			exit;
+		}
+		diskcache_added((int)filesize($cacheFile));
 	}
 } finally {
 	flock($lockFp, LOCK_UN);

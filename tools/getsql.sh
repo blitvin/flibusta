@@ -1,6 +1,6 @@
 #!/bin/sh
+. /tools/paths.sh
 
-ADMINOPLOCKFILE=/cache/locks/adminop.lock
 FLIBUSTA_URL="${FLIBUSTA_URL:-https://flibusta.is}"
 SQL_BASE="${FLIBUSTA_URL}/sql"
 
@@ -48,6 +48,6 @@ echo Updating lib.b.annotations_pics.sql.gz
 echo Updating lib.a.annotations_pics.sql.gz
 /tools/refresh_file.sh  lib.a.annotations_pics.sql.gz "${SQL_BASE}/lib.a.annotations_pics.sql.gz" /sql/
 echo Done
-date > /cache/timestamps/getsql
+date > "${TIMESTAMPS_PATH}getsql"
 echo "getsql.sh : finished" >&2
 exec 199>&-

@@ -40,8 +40,9 @@ function book_content_too_big($filesize) {
 }
 
 function book_content_fb2(int $bid, ?ZipArchive $zip, ?string $dbFilename): string {
-	$localFb2 = LOCAL_LIBRARY_PATH . $bid . '.fb2';
+	$localFb2 = BOOK_CACHE_PATH . $bid . '.fb2';
 	if (file_exists($localFb2)) {
+		diskcache_used($localFb2);
 		$filesize = filesize($localFb2);
 		if ($filesize > MAX_FB2_SIZE_2_DISPLAY) {
 			return book_content_too_big($filesize);
@@ -95,8 +96,9 @@ function book_content_fb2(int $bid, ?ZipArchive $zip, ?string $dbFilename): stri
 }
 
 function book_content_txt(int $bid, ?ZipArchive $zip): string {
-	$localTxt = LOCAL_LIBRARY_PATH . $bid . '.txt';
+	$localTxt = BOOK_CACHE_PATH . $bid . '.txt';
 	if (file_exists($localTxt)) {
+		diskcache_used($localTxt);
 		$content = file_get_contents($localTxt);
 	} elseif ($zip !== null) {
 		$content = $zip->getFromName("$bid.txt");
@@ -130,9 +132,11 @@ function book_content_txt(int $bid, ?ZipArchive $zip): string {
  * the download button on the page above still gives the reader the original.
  */
 function book_content_doc(int $bid, ?ZipArchive $zip): string {
-	$localDoc = LOCAL_LIBRARY_PATH . $bid . '.doc';
+	$localDoc = BOOK_CACHE_PATH . $bid . '.doc';
 	$tmpDoc   = null;
-	if (!file_exists($localDoc)) {
+	if (file_exists($localDoc)) {
+		diskcache_used($localDoc);
+	} else {
 		if ($zip === null) {
 			return '<b>Не удается прочесть файл в ZIP архиве</b>';
 		}
@@ -140,7 +144,7 @@ function book_content_doc(int $bid, ?ZipArchive $zip): string {
 		if ($data === false) {
 			return '<b>Не удается прочесть файл в ZIP архиве</b>';
 		}
-		$tmpDoc = CACHE_PATH . 'tmp/doc_' . $bid . '_' . uniqid() . '.doc';
+		$tmpDoc = TMP_PATH . 'doc_' . $bid . '_' . uniqid() . '.doc';
 		if (@file_put_contents($tmpDoc, $data) === false) {
 			error_log("book_content_doc: cannot write $tmpDoc");
 			return '<b>Не удается прочесть файл книги</b>';
@@ -167,8 +171,9 @@ function book_content_doc(int $bid, ?ZipArchive $zip): string {
 }
 
 function book_content_html(int $bid, ?ZipArchive $zip, string $ext): string {
-	$localHtml = LOCAL_LIBRARY_PATH . $bid . '.' . $ext;
+	$localHtml = BOOK_CACHE_PATH . $bid . '.' . $ext;
 	if (file_exists($localHtml)) {
+		diskcache_used($localHtml);
 		$content = file_get_contents($localHtml);
 	} elseif ($zip !== null) {
 		$content = $zip->getFromName("$bid.$ext");

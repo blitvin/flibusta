@@ -1,5 +1,6 @@
 #!/bin/sh
 . /tools/dbinit.sh
+. /tools/paths.sh
 
 if [ -z "$DB_HOST_PINGS" ]; then
    DB_HOST_PINGS=3
@@ -58,31 +59,15 @@ if [ `$SQL_CMD -c "select 1 from pg_roles where rolname='flibusta'"  | wc -l` -e
     fi
 fi
 
+# Volumes: move an old /cache-only installation to /libraries + /workspace +
+# /cache (or fall back to compatibility mode), and create the directory tree.
+# Must run before the DB migration, which rewrites book_zip to the new paths.
+/tools/migrate_layout.sh
 mkdir -p /sql/psql
-mkdir -p /cache/authors
-mkdir -p /cache/covers
-mkdir -p /cache/tmp
-mkdir -p /cache/etag
-mkdir -p /cache/local
-mkdir -p /cache/pdf
-mkdir -p /cache/log
-mkdir -p /cache/login_attempts
-mkdir -p /cache/locks
-mkdir -p /cache/processing
-mkdir -p /cache/timestamps
-mkdir -p /cache/clearlists
-
-touch /cache/locks/dbupdate.lock
-touch /cache/locks/adminop.lock
-touch /cache/timestamps/getcovers
-touch /cache/timestamps/getsql
-touch /cache/timestamps/app_reindex
-touch /cache/timestamps/update_daily
-touch /cache/login_attempts/flibusta_login_attempts.log
 
 rsync -av --delete --checksum /public_files/ /public_mountpoint/
 echo Checking whether migration is required
-$SQL_CMD -f /tools/postgres_migration.sql > /cache/log/postgres_migration.log 2>&1
+$SQL_CMD -f /tools/postgres_migration.sql > "${LOG_PATH}postgres_migration.log" 2>&1
 echo Migration proceeded
 
 # Ensure admin user exists if env vars are set
@@ -108,15 +93,21 @@ fi
 
 # Индекс zip-архивов: строится при сканировании ZIP, здесь — только для первого
 # запуска после обновления, чтобы не читать book_zip на каждом запросе.
+# After a layout migration the old index is gone and is rebuilt from the
+# rewritten book_zip table.
 php /tools/build_zip_index.php
+if [ -f "${WORKSPACE_PATH}.needs_cache_bump" ]; then
+    php /tools/cache_bump.php && rm -f "${WORKSPACE_PATH}.needs_cache_bump"
+fi
 
 chown -R www-data:www-data /sql/*
-chown -R www-data:www-data /cache/*
+# "/." so that the compatibility-mode symlinks are followed.
+chown -R www-data:www-data /cache/. /workspace/. /libraries/local/.
 
-
-if [ ! -d /flibusta ]; then
-echo FATAL: directory /flibusta with books is not found, exiting
-exit 1
+# Count the cache and evict if it is over FLIBUSTA_CACHE_MAX_SIZE, in the
+# background: with a large cache the scan takes a while.
+if [ -n "$FLIBUSTA_CACHE_MAX_SIZE" ] && [ "$FLIBUSTA_CACHE_MAX_SIZE" != "0" ]; then
+    su -s /bin/sh www-data -c 'nohup php /tools/cache_sweep.php >> /workspace/log/cache_sweep.log 2>&1 &'
 fi
 
 if [ -z "$FLIBUSTA_URL" ]; then

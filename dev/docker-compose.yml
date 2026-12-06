@@ -69,9 +69,11 @@ services:
       - ../tools:/tools
       - ./xdebug.ini:/usr/local/etc/php/conf.d/zz-xdebug.ini:ro
       # Books from the NAS, read-only.
-      - books:/flibusta:ro
+      - books:/libraries/flibusta:ro
       # Working data. Kept out of the repo; see .gitignore.
+      - ./data/libraries_local:/libraries/local
       - ./data/sql:/sql
+      - ./data/workspace:/workspace
       - ./data/cache:/cache
     environment:
       - TZ=${TZ:-Europe/Moscow}

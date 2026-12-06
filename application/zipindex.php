@@ -2,8 +2,8 @@
 /**
  * The book-id to archive mapping, as a generated PHP file.
  *
- * Every book request has to answer the same question - which zip under /flibusta
- * (or /cache/local) holds this id - and used to answer it with
+ * Every book request has to answer the same question - which zip under
+ * /libraries/flibusta (or /libraries/local) holds this id - and used to answer it with
  * `SELECT ... FROM book_zip WHERE ? BETWEEN start_id AND end_id`, once per
  * download, once more for the in-browser reader, once more for the cover. The data
  * behind it is tiny (one row per archive, a few thousand at most), changes only
@@ -27,9 +27,9 @@
  * Deliberately free of ROOT_PATH/init.php so the CLI tools can include it alone.
  */
 
-if (!defined('ZIP_INDEX_FILE')) {
-	define('ZIP_INDEX_FILE', (defined('CACHE_PATH') ? CACHE_PATH : '/cache/') . 'zip_index.php');
-}
+// ZIP_INDEX_FILE (in /workspace: generated, but not a cache item - the sweep must
+// never delete it) comes from paths.php.
+require_once __DIR__ . '/paths.php';
 
 /**
  * Writes the index.

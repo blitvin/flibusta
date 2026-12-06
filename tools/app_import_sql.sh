@@ -1,7 +1,7 @@
 #!/bin/sh
+. /tools/paths.sh
 
-ADMINOPLOCKFILE=/cache/locks/adminop.lock
-DBLOCKFILE=/cache/locks/dbupdate.lock
+DBLOCKFILE="$DBUPDATE_LOCK"
 
 echo "app_import_sql.sh : start running" >&2
 
@@ -20,50 +20,50 @@ fi
 source /tools/dbinit.sh
 
 mkdir -p /sql/psql
-mkdir -p /cache/authors
-mkdir -p /cache/covers
-mkdir -p /cache/tmp
+mkdir -p "$AUTHORS_PATH"
+mkdir -p "$COVERS_PATH"
+mkdir -p "$TMP_PATH"
 
 echo "Распаковка sql.gz"
 gzip -f -d /sql/*.gz
 
-echo "Starting DB import" > /cache/log/dbupdate.log
-/tools/app_topg lib.a.annotations_pics.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.b.annotations_pics.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.a.annotations.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.b.annotations.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libavtorname.sql /cache/log/dbupdate.log
-/tools/app_topg lib.libavtor.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libbook.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libfilename.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libgenrelist.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libgenre.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libjoinedbooks.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.librate.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.librecs.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libseqname.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libseq.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.libtranslator.sql  /cache/log/dbupdate.log
-/tools/app_topg lib.reviews.sql  /cache/log/dbupdate.log
+echo "Starting DB import" > "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.a.annotations_pics.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.b.annotations_pics.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.a.annotations.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.b.annotations.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libavtorname.sql "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libavtor.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libbook.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libfilename.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libgenrelist.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libgenre.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libjoinedbooks.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.librate.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.librecs.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libseqname.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libseq.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.libtranslator.sql  "${LOG_PATH}dbupdate.log"
+/tools/app_topg lib.reviews.sql  "${LOG_PATH}dbupdate.log"
 
 echo "Очистка HTML в аннотациях (allow-list sanitizer)"
-php /application/sanitize_annotations.php >> /cache/log/dbupdate.log 2>&1
+php /application/sanitize_annotations.php >> "${LOG_PATH}dbupdate.log" 2>&1
 
 echo "Подчистка БД. Стираем серии и жанры у которых нет ни одной книги"
 $SQL_CMD -f /tools/cleanup_db.sql
 
 echo "Восстановление локально добавленных книг"
-php /tools/merge_local_books.php >> /cache/log/dbupdate.log
+php /tools/merge_local_books.php >> "${LOG_PATH}dbupdate.log"
 
 echo "Обновление полнотекстовых индексов"
-$SQL_CMD -f /tools/update_vectors.sql >> /cache/log/dbupdate.log
+$SQL_CMD -f /tools/update_vectors.sql >> "${LOG_PATH}dbupdate.log"
 
 echo "Создание индекса zip-файлов"
-php /tools/update_zip_list.php  >> /cache/log/dbupdate.log
-date > /cache/timestamps/app_reindex
+php /tools/update_zip_list.php  >> "${LOG_PATH}dbupdate.log"
+date > "${TIMESTAMPS_PATH}app_reindex"
 
 # Всё содержимое библиотеки перезагружено — сбрасываем кэш описаний книг
-php /tools/cache_bump.php >> /cache/log/dbupdate.log 2>&1
+php /tools/cache_bump.php >> "${LOG_PATH}dbupdate.log" 2>&1
 echo "Процесс обновления БД завершен"
 echo "app_import_sql.sh : finished" >&2 
 exec 200>&-

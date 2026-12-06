@@ -26,9 +26,16 @@ COPY tools /tools
 RUN chmod +x /tools/*.sh; chmod +x /tools/app_topg 
 
 WORKDIR "/application"
-VOLUME "/flibusta"
-VOLUME  "/cache"
-VOLUME  "/sql"
+# No VOLUME declarations on purpose. The container expects these mounts (see the
+# compose files under docs_and_configs/):
+#   /libraries/flibusta  Flibusta zip archives, read-only
+#   /libraries/local     locally added books, daily archives, covers sources
+#   /workspace           logs, locks, status, archive index
+#   /cache               evictable cache (extracted books, PDFs, covers)
+#   /sql                 DB dumps
+# A VOLUME that the user forgot to mount becomes an anonymous volume: data
+# would silently live in it and be lost with it, and tools/migrate_layout.sh
+# could no longer tell "not mounted" (old layout -> compatibility mode) apart.
 
 RUN apk --no-cache add postgresql-client python3 coreutils flock tzdata brotli rsync aria2 unzip gcompat libarchive-tools antiword
 
@@ -48,7 +55,7 @@ RUN chmod +x /usr/local/bin/install-php-extensions; install-php-extensions gd bz
 ARG INSTALL_XDEBUG=0
 RUN if [ "$INSTALL_XDEBUG" = "1" ]; then install-php-extensions xdebug; fi
 
-# OPcache timestamp validation must stay on (the default): /cache/zip_index.php is a
+# OPcache timestamp validation must stay on (the default): /workspace/zip_index.php is a
 # generated PHP file that the archive rescan rewrites at runtime, and with
 # opcache.validate_timestamps=0 workers would keep serving the previous library
 # layout until php-fpm is reloaded.

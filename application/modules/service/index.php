@@ -142,8 +142,15 @@ elseif ($command_running) {
 	echo "<div class='d-flex align-items-center m-3'>";
 	echo nl2br(htmlspecialchars($op, ENT_QUOTES, 'UTF-8'));
 	echo "<div class='spinner-border ms-auto' role='status' aria-hidden='true'></div></div>";
-}  else { 
+}  else {
 	// нет текущей команды
+	// tools/migrate_layout.sh leaves this file when the container runs without the
+	// new volumes; until they are added the data lives inside /cache.
+	if (is_file(COMPAT_MODE_FILE)) {
+		echo "<div class='alert alert-warning m-2'><b>Библиотека работает в режиме совместимости со старой раскладкой томов.</b> "
+			. "Добавьте в docker-compose следующие тома и перезапустите контейнер — данные будут перенесены автоматически:<br>"
+			. nl2br(h((string)file_get_contents(COMPAT_MODE_FILE))) . "</div>";
+	}
 	echo <<< __HTML
 <div class='row'>
 <div class="col-sm-6">
@@ -151,7 +158,13 @@ elseif ($command_running) {
 <h4 class="rounded-top p-1 card-title-bar">Статистика</h4>
 <div class='card-body'>
 __HTML;
-	$cache_size = get_ds(CACHE_PATH."covers") + get_ds(CACHE_PATH."authors");
+	$cache_size = 0;
+	foreach (diskcache_dirs() as $_d) {
+		$cache_size += get_ds($_d);
+	}
+	$cache_limit = CACHE_MAX_SIZE > 0
+		? ' из ' . h(diskcache_human(CACHE_MAX_SIZE)) . ' (не используемое ' . CACHE_MIN_AGE_DAYS . ' дн. удаляется)'
+		: ' (без ограничения размера)';
 	$books_size = round(get_ds(LIBRARY_PATH) / 1024, 1);
 	// "Актуальность базы" is the freshness of the Flibusta dump, so locally
 	// added books (bookid >= LOCAL_ID_BASE, time = upload moment) must be
@@ -169,7 +182,7 @@ __HTML;
 	echo "<tr><td>Актуальность базы:</td><td>" . h($mmod) . "</td></tr>";
 	echo "<tr><td>Всего произведений:</td><td>$total->bcnt</td></tr>";
 	echo "<tr><td>Размер архива:</td><td>$books_size Gb</td></tr>";
-	echo "<tr><td>Размер кэша:</td><td>$cache_size Mb</td></tr>";
+	echo "<tr><td>Размер кэша:</td><td>$cache_size Mb$cache_limit</td></tr>";
 	echo "<tr><td>Обложки скачены:</td><td>".nl2br(htmlspecialchars(file_get_contents(TIMESTAPS_PATH.'getcovers'), ENT_QUOTES, 'UTF-8'))."</td></tr>";
 	echo "<tr><td>Проверка добавлений:</td><td>".nl2br(htmlspecialchars(file_get_contents(TIMESTAPS_PATH.'update_daily'), ENT_QUOTES, 'UTF-8'))."</td></tr>";
 	echo "<tr><td>БД Флибусты скачена :</td><td>".nl2br(htmlspecialchars(file_get_contents(TIMESTAPS_PATH.'getsql'), ENT_QUOTES, 'UTF-8'))."</td></tr>";
@@ -277,9 +290,12 @@ $op = file_get_contents(ADMINOPSTATUSFILE);;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $service_name !== false) {
 	switch ($service_name) {
 		case 'empty':
-			shell_exec('rm -f /cache/authors/*');
-			shell_exec('rm -f /cache/covers/*');
-			shell_exec('rm -f /cache/log/*');
+			// Everything under the evictable cache directories, plus the logs.
+			foreach (diskcache_dirs() as $_d) {
+				shell_exec('find ' . escapeshellarg($_d) . ' -mindepth 1 -delete');
+			}
+			shell_exec('rm -f ' . escapeshellarg(LOG_PATH) . '*');
+			diskcache_set_total(0);
 			file_put_contents(ADMINOPSTATUSFILE, 'Очистка cache выполнена');
 			break;
 		case 'getcovers':
@@ -303,7 +319,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $service_name !== false) {
 				file_put_contents(ADMINOPSTATUSFILE, 'Некорректная magnet-ссылка');
 				break;
 			}
-			$tmpDir = CACHE_PATH.'tmp/torrent_'.bin2hex(random_bytes(8));
+			$tmpDir = TMP_PATH.'torrent_'.bin2hex(random_bytes(8));
 			if (!mkdir($tmpDir, 0770) && !is_dir($tmpDir)) {
 				file_put_contents(ADMINOPSTATUSFILE, 'Не удалось создать временный каталог');
 				break;
@@ -327,7 +343,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $service_name !== false) {
 				file_put_contents(ADMINOPSTATUSFILE, 'Некорректная загрузка torrent-файла');
 				break;
 			}
-			$tmpDir = CACHE_PATH.'tmp/torrent_'.bin2hex(random_bytes(8));
+			$tmpDir = TMP_PATH.'torrent_'.bin2hex(random_bytes(8));
 			if (!mkdir($tmpDir, 0770) && !is_dir($tmpDir)) {
 				file_put_contents(ADMINOPSTATUSFILE, 'Не удалось создать временный каталог');
 				break;

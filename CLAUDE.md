@@ -44,8 +44,8 @@ There are two deployment configurations under `docs_and_configs/`:
   expected to already exist as separate Docker services, joined over shared external
   Docker networks. Secrets (DB and app-admin passwords) are provided via Docker
   secrets / `*_FILE` env vars. Static public assets are shared to the external web
-  server through a named volume (`/public_mountpoint`). The library volume `/flibusta`
-  is mounted read-only. Reverse-proxy snippets (`flibusta.subdomain.conf`,
+  server through a named volume (`/public_mountpoint`). The archive volume
+  `/libraries/flibusta` is mounted read-only. Reverse-proxy snippets (`flibusta.subdomain.conf`,
   `flibusta.subfolder.conf`), plus `fail2ban` and `logrotate` configs, are included.
 
 - **`all_in_one_config/` — self-contained, second choice.** Bundles the `postgres`,
@@ -66,7 +66,9 @@ Dockerfiles and the bundled nginx / php config live in `phpdocker/`
 
 There is no automated test suite yet (unit tests are planned) — verify changes by
 running the app. CI: `.github/workflows/dockerhub-release.yml` publishes images to
-Docker Hub.
+Docker Hub on a `vX.Y.Z` git tag, as `vX.Y.Z`, `X.Y`, `X` and `latest`. Installations
+are told to follow the major tag (`:2`): bump the major only for a release that
+needs user action (2.x = the `/libraries` + `/workspace` volume layout).
 
 ## Layout
 
@@ -133,7 +135,7 @@ All page requests are rewritten by the web server to `application/public/index.p
   `local_*` tables with ids from sequences starting at 10000000 (dump ids never
   reach that); also dual-written into the `lib*` tables so they are live
   immediately. The book file is packaged as a one-book zip
-  (`/cache/local/f.fb2.<id>-<id>.zip` or `f.usr-<id>-<id>.zip`, inner entry
+  (`/libraries/local/f.fb2.<id>-<id>.zip` or `f.usr-<id>-<id>.zip`, inner entry
   `<id>.<ext>`) so the normal `book_zip` range lookup and `update_zip_list.php`
   handle it unchanged. After each dump import (which TRUNCATEs the `lib*`
   tables), `tools/merge_local_books.php` replays the `local_*` rows back,
@@ -143,17 +145,45 @@ All page requests are rewritten by the web server to `application/public/index.p
 
 ## Runtime layout (Docker volumes) & key constants
 
-Defined in `application/init.php`:
+All paths are defined in `application/paths.php` (PHP, included by `init.php`,
+`functions.php` and the CLI tools) and mirrored in `tools/paths.sh` (sourced by
+the shell scripts) — keep the two in sync, never hardcode a path. Three trees:
 
-- `/flibusta` — main library zip archives (`LIBRARY_PATH`); mounted read-only in the
-  preferred config
-- `/cache` — working data (`CACHE_PATH`): `local/` (`LOCAL_LIBRARY_PATH`, locally
-  added books), `pdf/` (`PDF_CACHE_PATH`, PDFs extracted from the zips so
-  `usr.php` can serve byte ranges to the in-browser reader; aged out after
-  `FLIBUSTA_PDF_CACHE_DAYS`), `covers/`, `authors/`, `tmp/`, `locks/`, `etag/`,
-  `log/`, `status` file, sessions
+- `/libraries` — permanent books. `flibusta/` (`LIBRARY_PATH`, the Flibusta
+  archives, read-only); `local/` (`LOCAL_LIBRARY_PATH`, addbook one-book zips);
+  `local/daily/` (`DAILY_LIBRARY_PATH`, daily and torrent range archives — the only
+  ones `update_zip_list.php` deletes once superseded); `local/attached/`
+  (`ATTACHED_PATH`, `lib.a/lib.b.attached.zip`, author photo and cover sources)
+- `/workspace` — operational state, never evicted: `status` (`ADMINOPSTATUSFILE`),
+  `zip_index.php`, `tmp/`, `locks/` (`ADMINOPLOCKFILE`, `DBUPDATE_LOCK`, per-book
+  locks), `log/`, `login_attempts/` (fail2ban), `timestamps/`, `clearlists/`,
+  `etag/`, `compat_mode`, `.layout_version`
+- `/cache` — **only rebuildable items**, evicted by size: `books/`
+  (`BOOK_CACHE_PATH`: books extracted from inner zips or downloaded from the
+  mirror, fbc conversions, `comic/<id>/`), `pdf/`, `covers/`, `authors/`.
+  `.tmp/` (`CACHE_TMP_PATH`) stages files on the cache volume so the final
+  `rename()` is atomic — readers check for a cached book without its lock, so
+  never stage a cache file in `/workspace/tmp` (a cross-volume rename is a copy)
 - `/sql` — DB dumps (`SQL_PATH`)
-- `ADMINOPLOCKFILE` = `/cache/locks/adminop.lock`, `ADMINOPSTATUSFILE` = `/cache/status`
+
+Anything that writes a file into `/cache` must call `diskcache_added($bytes)`
+afterwards, and anything that serves or reuses one must call
+`diskcache_used($path)` (`application/diskcache.php`). Last use is the file's
+atime, set explicitly at most once a day — not mtime, which ETags and the cover
+miss markers depend on. `tools/cache_sweep.php` evicts least-recently-used items
+older than `FLIBUSTA_CACHE_MIN_AGE_DAYS` while `/cache` exceeds
+`FLIBUSTA_CACHE_MAX_SIZE`; it is launched in the background by
+`diskcache_added()` (gated by the Redis `diskcache:size` counter and
+`FLIBUSTA_CACHE_SWEEP_INTERVAL`) and once at container start.
+
+**Layout migration.** `tools/migrate_layout.sh` runs from the entrypoint before
+`postgres_migration.sql` (which rewrites `book_zip` paths). It moves an old
+installation (everything in `/cache`, archives at `/flibusta`) into the new tree;
+without the new mounts it runs in compatibility mode (symlinks
+`/libraries/flibusta → /flibusta`, `/workspace → /cache/.workspace`,
+`/libraries/local → /cache/.libraries_local`) and moves the data out once the
+volumes appear. The Dockerfile has no `VOLUME` lines on purpose: an unmounted
+`VOLUME` would become an anonymous volume and defeat that detection.
 
 ## Caching (Redis, optional)
 
@@ -188,7 +218,7 @@ Three rules to keep caches honest:
   `user_excluded_genres` or a user's `fav` rows must call
   `user_prefs_invalidate()` / `user_favs_invalidate()`.
 
-**Archive index.** The book-id to zip mapping is served from `/cache/zip_index.php`,
+**Archive index.** The book-id to zip mapping is served from `/workspace/zip_index.php`,
 a generated PHP file (`application/zipindex.php`) that OPcache keeps in shared
 memory, so the lookup needs neither the DB nor Redis. It is written by
 `tools/update_zip_list.php` and by the addbook module; `book_zip` remains as the
@@ -241,7 +271,10 @@ line per request — the way to check that a hot path really is DB-free.
   the trusted network for readers (default 1 day) and admins (default 4 h), in
   seconds. The cookie is renewed on page views by `session_touch()`; an idle admin
   is logged out and that device's remember-me token revoked
-- `FLIBUSTA_PDF_CACHE_DAYS` — days an extracted PDF in `/cache/pdf` survives
-  without being opened (default 30)
+- `FLIBUSTA_CACHE_MAX_SIZE` — size limit of `/cache` (`20G`, K/M/G/T suffixes);
+  unset/0 = unlimited, nothing evicted
+- `FLIBUSTA_CACHE_MIN_AGE_DAYS` — a cache item used within this many days is never
+  evicted (default 30, min 2; `FLIBUSTA_PDF_CACHE_DAYS` is the deprecated fallback)
+- `FLIBUSTA_CACHE_SWEEP_INTERVAL` — minimum seconds between sweeps (default 600)
 - `FLIBUSTA_DEBUG_DB` — `true` logs per-request DB connection/statement counts
 - `FLIBUSTA_APP_ROOT`, `TZ` — bootstrap / timezone

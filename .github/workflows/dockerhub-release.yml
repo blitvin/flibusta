@@ -35,8 +35,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
+          # v2.1.0 -> tags v2.1.0, 2.1, 2 and latest. The major tag (2) is what
+          # installations should follow: it never jumps to a release that needs
+          # manual action (e.g. the 1.x -> 2.x volume layout change).
           tags: |
             type=ref,event=tag
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
             type=raw,value=latest
 
       - name: Build and push

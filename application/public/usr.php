@@ -141,8 +141,9 @@ function book_not_available(int $id): never {
 }
 
 // 1. Check local cache (already extracted from a previous inner-zip request)
-$localPath = LOCAL_LIBRARY_PATH . intval($id) . '.' . $ext;
+$localPath = BOOK_CACHE_PATH . intval($id) . '.' . $ext;
 if (file_exists($localPath)) {
+	diskcache_used($localPath);
 	send_file_ranged($localPath, $downloadName);
 }
 

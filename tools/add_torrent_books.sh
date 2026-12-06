@@ -1,4 +1,5 @@
 #!/bin/sh
+. /tools/paths.sh
 
 # Add book ZIPs to the local library from a torrent, selecting only files that
 # follow the flibusta naming convention and are not already present.
@@ -10,9 +11,6 @@
 # $2 differs. $2 is passed as a single argument and always quoted, so shell
 # metacharacters in a magnet link are harmless.
 
-ADMINOPLOCKFILE=/cache/locks/adminop.lock
-LIBRARY_PATH=/flibusta/
-LOCAL_LIBRARY_PATH=/cache/local/
 
 # accepted names: [d.|f.]?(fb2|usr|n)[.-]<number>-<number>.zip
 # (also tolerates the double-dash seen in some real torrent names)
@@ -86,7 +84,7 @@ while IFS= read -r line; do
   # skip if it does not match the naming convention
   echo "$name" | grep -Eq "$NAME_PATTERN" || continue
   # skip if it already exists in either library
-  if [ -f "${LIBRARY_PATH}${name}" ] || [ -f "${LOCAL_LIBRARY_PATH}${name}" ]; then
+  if [ -f "${LIBRARY_PATH}${name}" ] || [ -f "${LOCAL_LIBRARY_PATH}${name}" ] || [ -f "${DAILY_LIBRARY_PATH}${name}" ]; then
     echo "Пропуск $name — уже есть в библиотеке"
     continue
   fi
@@ -119,7 +117,7 @@ if [ "$ariares" != "0" ]; then
   echo "add_torrent_books.sh : aria2c download returned $ariares" >&2
 fi
 
-mkdir -p "$LOCAL_LIBRARY_PATH"
+mkdir -p "$DAILY_LIBRARY_PATH"
 MOVED=0
 FAILED=0
 for name in $SEEN; do
@@ -134,12 +132,12 @@ for name in $SEEN; do
     FAILED=$((FAILED + 1))
     continue
   fi
-  if [ -f "${LIBRARY_PATH}${name}" ] || [ -f "${LOCAL_LIBRARY_PATH}${name}" ]; then
+  if [ -f "${LIBRARY_PATH}${name}" ] || [ -f "${LOCAL_LIBRARY_PATH}${name}" ] || [ -f "${DAILY_LIBRARY_PATH}${name}" ]; then
     echo "Файл $name тем временем появился в библиотеке, пропущен"
     FAILED=$((FAILED + 1))
     continue
   fi
-  if mv "$f" "${LOCAL_LIBRARY_PATH}${name}"; then
+  if mv "$f" "${DAILY_LIBRARY_PATH}${name}"; then
     echo "Добавлен $name"
     MOVED=$((MOVED + 1))
   else

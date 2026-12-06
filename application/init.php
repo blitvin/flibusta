@@ -6,14 +6,9 @@ if (!headers_sent()) {
 	header('X-Robots-Tag: noindex, nofollow');
 }
 define('ROOT_PATH', '/application/');
-define('CACHE_PATH', '/cache/');
-define('SQL_PATH', '/sql/');
-define('LIBRARY_PATH', '/flibusta/');
-define('LOCAL_LIBRARY_PATH', '/cache/local/');
-define('DBUPDATE_LOCK','/cache/locks/dbupdate.lock');
-define('ADMINOPLOCKFILE','/cache/locks/adminop.lock');
-define('ADMINOPSTATUSFILE','/cache/status');
-define('TIMESTAPS_PATH','/cache/timestamps/');
+// All filesystem locations (/libraries, /workspace, /cache) and the cache
+// eviction settings live in paths.php, shared with the CLI tools.
+include_once(ROOT_PATH . 'paths.php');
 // First id assigned to locally added books/authors (addbook module). Flibusta
 // dump ids are far below this, so `id >= LOCAL_ID_BASE` identifies local
 // records and `id < LOCAL_ID_BASE` restricts a query to dump content.
@@ -61,11 +56,6 @@ $_ttl = (int)(getenv('FLIBUSTA_ADMIN_SESSION_TTL') ?: 14400);
 define('ADMIN_SESSION_TTL', max(300, $_ttl));
 unset($_ttl);
 
-// PDFs are extracted from the library zips into PDF_CACHE_PATH so usr.php can answer
-// byte-range requests (pdf.js then fetches only the pages it shows). A copy not
-// opened for PDF_CACHE_DAYS is removed by pdf_plain_file()'s occasional sweep.
-define('PDF_CACHE_PATH', CACHE_PATH . 'pdf/');
-define('PDF_CACHE_DAYS', max(1, (int)(getenv('FLIBUSTA_PDF_CACHE_DAYS') ?: 30)));
 
 $isTrustedClient = (TRUSTED_NET !== '') && ipInNetwork($_SERVER['REMOTE_ADDR'] ?? '', TRUSTED_NET);
 session_set_cookie_params([ 'lifetime' => $isTrustedClient ? 3600 * 24 * 365 : SESSION_TTL,

@@ -5,7 +5,7 @@
  * dbinit.php is included by init.php on every single request, so the library used
  * to open a Postgres connection even for responses that never read a row: a cover
  * served from /cache with a 304, a scroll-position beacon, a 401 from the file
- * endpoints, a download whose file is already extracted under /cache/local. With
+ * endpoints, a download whose file is already extracted under /cache/books. With
  * the session store moved off Postgres (see RedisSessionHandler) those requests
  * touch no table at all, and the connect is the only cost left.
  *

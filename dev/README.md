@@ -19,7 +19,7 @@ Export the books directory read-only to your workstation. In `/etc/exports`:
 ```
 
 (replace with your workstation's address and the real path), then `exportfs -ra`.
-Read-only is enough — the library only ever reads `/flibusta`. Check from the
+Read-only is enough — the library only ever reads `/libraries/flibusta`. Check from the
 workstation with `showmount -e <nas-ip>`.
 
 ### On the workstation
@@ -75,7 +75,7 @@ docker compose exec -T postgres pg_restore -U flibusta -d flibusta --clean --if-
 ```
 
 «Сканирование ZIP» is the step that populates `book_zip` and writes
-`/cache/zip_index.php`. Without it the archive lookup falls back to the table,
+`/workspace/zip_index.php`. Without it the archive lookup falls back to the table,
 so run it after every import if you are testing the index.
 
 ## Everyday use
@@ -151,8 +151,8 @@ only speaks NFSv3, change `nfsvers=4` to `nfsvers=3` in `docker-compose.yml`.
 After fixing, remove the cached volume so it is mounted afresh:
 `docker compose down && docker volume rm flibusta-dev_books`.
 
-**Permission denied writing to /cache.** `setup.sh` makes `data/cache` and
-`data/sql` world-writable because php-fpm workers run as uid 82 while the
+**Permission denied writing to /cache or /workspace.** `setup.sh` makes
+`data/cache`, `data/workspace`, `data/libraries_local` and `data/sql` world-writable because php-fpm workers run as uid 82 while the
 directories belong to you. If you recreated them by hand, `chmod 777` them.
 
 **`<host> is unreachable, can not access DB`.** The entrypoint pings Postgres
@@ -164,5 +164,5 @@ must be set, otherwise admin access over plain HTTP is blocked. It is set in
 the compose file; never set it in a real deployment.
 
 **Books list is there but every book 404s.** The catalogue is imported but the
-archive index is not built: run «Сканирование ZIP», and confirm `/flibusta` is
-actually populated with `docker compose exec php-fpm ls /flibusta | head`.
+archive index is not built: run «Сканирование ZIP», and confirm `/libraries/flibusta` is
+actually populated with `docker compose exec php-fpm ls /libraries/flibusta | head`.

@@ -197,3 +197,32 @@ CREATE TABLE IF NOT EXISTS public.user_excluded_genres (
 
 -- Colour theme preference (settings module): auto follows the OS setting.
 ALTER TABLE IF EXISTS public.user_settings ADD COLUMN IF NOT EXISTS theme VARCHAR(5) NOT NULL DEFAULT 'auto';
+
+-- ============================================================================
+-- Migration: volume layout 2 (/libraries, /workspace, /cache).
+-- book_zip stores full archive paths. The archives moved:
+--   /flibusta/...                       -> /libraries/flibusta/...
+--   /cache/local/f.fb2.<id>-<id>.zip,
+--   /cache/local/f.usr-<id>-<id>.zip    -> /libraries/local/...   (addbook, id >= 10000000)
+--   any other /cache/local/*.zip        -> /libraries/local/daily/...  (daily archives)
+-- tools/migrate_layout.sh moves the files the same way; the entrypoint then
+-- regenerates /workspace/zip_index.php from this table. Idempotent: the WHERE
+-- clauses match old paths only.
+-- ============================================================================
+
+-- The longer prefixes still fit in 64 characters, but leave room. Guarded so a
+-- restart does not take an ACCESS EXCLUSIVE lock for nothing.
+DO $$
+BEGIN
+    IF (SELECT character_maximum_length FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'book_zip' AND column_name = 'filename') < 255 THEN
+        ALTER TABLE public.book_zip ALTER COLUMN filename TYPE varchar(255);
+    END IF;
+END $$;
+
+UPDATE public.book_zip SET filename = '/libraries/flibusta/' || substr(filename, length('/flibusta/') + 1)
+    WHERE filename LIKE '/flibusta/%';
+UPDATE public.book_zip SET filename = '/libraries/local/' || substr(filename, length('/cache/local/') + 1)
+    WHERE filename ~ '^/cache/local/f\.(fb2\.|usr-)[0-9]{8,}-[0-9]+\.zip$';
+UPDATE public.book_zip SET filename = '/libraries/local/daily/' || substr(filename, length('/cache/local/') + 1)
+    WHERE filename LIKE '/cache/local/%';

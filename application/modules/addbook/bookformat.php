@@ -79,7 +79,7 @@ function addbook_inspect_upload(string $path, string $origName, int $depth = 0) 
 		return ['ok' => false, 'error' => 'Zip-архив должен содержать ровно один файл книги (найдено: ' . count($entries) . ')'];
 	}
 
-	$tmpdir = CACHE_PATH . 'tmp/addbook_' . bin2hex(random_bytes(8));
+	$tmpdir = TMP_PATH . 'addbook_' . bin2hex(random_bytes(8));
 	if (!mkdir($tmpdir, 0770, true)) {
 		$zip->close();
 		return ['ok' => false, 'error' => 'Не удалось создать временный каталог'];

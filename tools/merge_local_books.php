@@ -22,7 +22,8 @@ include('/application/dbinit.php');
 if (!defined('LOCAL_ID_BASE')) {
 	define('LOCAL_ID_BASE', 10000000);
 }
-define('LOCAL_FILES_DIR', '/cache/local/');
+require_once '/application/paths.php';
+define('LOCAL_FILES_DIR', LOCAL_LIBRARY_PATH);
 
 $policy = getenv('FLIBUSTA_LOCAL_DUPLICATE_POLICY') ?: 'keep_both';
 if (!in_array($policy, ['keep_both', 'prefer_dump'], true)) {

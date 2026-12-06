@@ -1,6 +1,6 @@
 #!/bin/sh
+. /tools/paths.sh
 
-ADMINOPLOCKFILE=/cache/locks/adminop.lock
 
 FLIBUSTA_URL="${FLIBUSTA_URL:-https://flibusta.is}"
 echo "getcovers.sh : start running" >&2
@@ -15,10 +15,10 @@ fi
 
 
 echo "Обновление lib.a.attached.zip"
-/tools/refresh_file.sh lib.a.attached.zip "${FLIBUSTA_URL}/sql/lib.a.attached.zip" /cache/ 'unzip -t'
+/tools/refresh_file.sh lib.a.attached.zip "${FLIBUSTA_URL}/sql/lib.a.attached.zip" "$ATTACHED_PATH" 'unzip -t'
 echo "Обновление lib.b.attached.zip"
-/tools/refresh_file.sh lib.b.attached.zip "${FLIBUSTA_URL}/sql/lib.b.attached.zip" /cache/ 'unzip -t'
+/tools/refresh_file.sh lib.b.attached.zip "${FLIBUSTA_URL}/sql/lib.b.attached.zip" "$ATTACHED_PATH" 'unzip -t'
 echo Обновление закончено
-date > /cache/timestamps/getcovers
+date > "${TIMESTAMPS_PATH}getcovers"
 echo "getcovers.sh : finished" >&2
 exec 199>&-

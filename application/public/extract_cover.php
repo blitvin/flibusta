@@ -26,6 +26,9 @@ function resizeCover($filename, $newwidth, $newheight){
 
 function lastm($path) {
 	$fmtimestamp = filemtime($path);
+	// Same stat entry as filemtime(), so on the hot path this costs nothing
+	// unless the day-old use mark needs renewing.
+	diskcache_used($path);
 	if(isset($_SERVER['HTTP_IF_MODIFIED_SINCE']) && $fmtimestamp <= strtotime($_SERVER['HTTP_IF_MODIFIED_SINCE'])) {
 		header($_SERVER['SERVER_PROTOCOL'] . ' 304 Not Modified');
 		die();
@@ -51,7 +54,7 @@ function lastm($path) {
  * zip — and a listing page does that once per book per visitor.
  */
 function cover_miss_marker($id) {
-	return CACHE_PATH . "covers/" . intval($id) . ".none";
+	return COVERS_PATH . intval($id) . ".none";
 }
 
 /**
@@ -69,14 +72,14 @@ function cover_miss_is_fresh($id) {
 	$stamp = filemtime($marker);
 	// Anything that can make a cover reachable invalidates the miss: a fresh cover
 	// archive, a rescan that changed which zip holds the book (or repaired a broken
-	// index), and a local copy of the book appearing in /cache/local. Without these
+	// index), and a cached copy of the book appearing in /cache/books. Without these
 	// a miss recorded while something was misconfigured outlived the fix and could
 	// only be cleared by wiping /cache/covers by hand.
 	include_once(ROOT_PATH . 'zipindex.php');
 	$newerThanMarker = [
-		CACHE_PATH . 'lib.b.attached.zip',
+		ATTACHED_PATH . 'lib.b.attached.zip',
 		ZIP_INDEX_FILE,
-		LOCAL_LIBRARY_PATH . intval($id) . '.fb2',
+		BOOK_CACHE_PATH . intval($id) . '.fb2',
 	];
 	foreach ($newerThanMarker as $path) {
 		if (file_exists($path) && filemtime($path) > $stamp) {
@@ -86,11 +89,17 @@ function cover_miss_is_fresh($id) {
 	return true;
 }
 
+/** Reports a freshly written cover pair to the /cache size accounting. */
+function cover_account($id) {
+	clearstatcache();
+	diskcache_added((int)@filesize(COVERS_PATH . "$id.jpg") + (int)@filesize(COVERS_PATH . "$id-small.jpg"));
+}
+
 /** Record that this book has no cover, serve the placeholder and stop. */
 function cover_placeholder($id) {
 	if (!@touch(cover_miss_marker($id))) {
 		error_log('extract_cover: cannot write miss marker for book ' . intval($id)
-			. ' — is ' . CACHE_PATH . 'covers/ writable?');
+			. ' — is ' . COVERS_PATH . ' writable?');
 	}
 	serve_placeholder();
 }
@@ -162,9 +171,9 @@ function extractFb2CoverFromZip($streamPath, $id) {
                 if ($decoded) {
                     $img = imagecreatefromstring($decoded);
                     if ($img !== false) {
-                        imagejpeg($img, CACHE_PATH . "covers/$id.jpg", 90);
+                        imagejpeg($img, COVERS_PATH . "$id.jpg", 90);
                         $thm = resizeCover($decoded, 300, 400);
-                        imagejpeg($thm, CACHE_PATH . "covers/$id-small.jpg", 75);
+                        imagejpeg($thm, COVERS_PATH . "$id-small.jpg", 75);
                         $thm = null;
                         $reader->close();
                         return true;
@@ -201,25 +210,25 @@ function extractEpubCoverFromZip($zipPath, $epubName, $id) {
 			return false;
 		}
 
-		$dest = fopen(CACHE_PATH . "tmp/$id.tmp", 'w');
+		$dest = fopen(TMP_PATH . "$id.tmp", 'w');
 
 		stream_copy_to_stream($src, $dest);
 
 		fclose($src);
 		fclose($dest);
 		include('/application/epub.php');
-		$d = new EPub(CACHE_PATH . "tmp/$id.tmp");
+		$d = new EPub(TMP_PATH . "$id.tmp");
 		$im = $d->Cover();
 
-		unlink(CACHE_PATH . "tmp/$id.tmp");
+		unlink(TMP_PATH . "$id.tmp");
 		if ($im['found'] != '') {
 			$cover = $im['data'];
 		} else {
 			return false;
 		}
-		file_put_contents(CACHE_PATH . "covers/$id.jpg", $cover);
+		file_put_contents(COVERS_PATH . "$id.jpg", $cover);
 		$thm = resizeCover($cover, 300, 400);
-		imagejpeg($thm, CACHE_PATH . "covers/$id-small.jpg", 75);
+		imagejpeg($thm, COVERS_PATH . "$id-small.jpg", 75);
 		$thm = null;
 		return true;
 	}finally {
@@ -250,13 +259,13 @@ header("Content-type: image/jpeg");
 // browser may cache it — a shared cache would hand covers to anonymous clients.
 header('Cache-Control: private, max-age=86400');
 if ($small) {
-	if (file_exists( CACHE_PATH . "covers/$id-small.jpg")) {
-		lastm( CACHE_PATH . "covers/$id-small.jpg");
+	if (file_exists( COVERS_PATH . "$id-small.jpg")) {
+		lastm( COVERS_PATH . "$id-small.jpg");
 		die();
 	}
 } else {
-	if (file_exists(CACHE_PATH . "covers/$id.jpg")) {
-		lastm(CACHE_PATH . "covers/$id.jpg");
+	if (file_exists(COVERS_PATH . "$id.jpg")) {
+		lastm(COVERS_PATH . "$id.jpg");
 		die();
 	}
 }
@@ -276,7 +285,7 @@ $stmt->bindParam(":id",$id);
 $stmt->execute();
 $f = $stmt->fetch();
 if ($f !== false && isset($f->file) && $f->file !== '') {
-	$archive = CACHE_PATH . "lib.b.attached.zip";
+	$archive = ATTACHED_PATH . "lib.b.attached.zip";
 	$zip = new ZipArchive();
 	if ($zip->open($archive) !== true) {
 		error_log("extract_cover: book $id: libbpics names cover '$f->file' but $archive"
@@ -292,23 +301,24 @@ if ($f !== false && isset($f->file) && $f->file !== '') {
 			if ($img === false) {
 				error_log("extract_cover: book $id: entry '$f->file' is not a decodable image");
 			} else {
-				imagejpeg($img, CACHE_PATH . "covers/$id.jpg", 90);
+				imagejpeg($img, COVERS_PATH . "$id.jpg", 90);
 				$thm = resizeCover($fdata, 300, 400);
-				imagejpeg($thm, CACHE_PATH . "covers/$id-small.jpg", 75);
+				imagejpeg($thm, COVERS_PATH . "$id-small.jpg", 75);
 				$thm = null;
+				cover_account($id);
 				if ($small) {
-					if (file_exists(CACHE_PATH . "covers/$id-small.jpg")) {
-						lastm(CACHE_PATH . "covers/$id-small.jpg");
+					if (file_exists(COVERS_PATH . "$id-small.jpg")) {
+						lastm(COVERS_PATH . "$id-small.jpg");
 						die();
 					}
 				} else {
-					if (file_exists(CACHE_PATH . "covers/$id.jpg")) {
-						lastm(CACHE_PATH . "covers/$id.jpg");
+					if (file_exists(COVERS_PATH . "$id.jpg")) {
+						lastm(COVERS_PATH . "$id.jpg");
 						die();
 					}
 				}
 				error_log("extract_cover: book $id: cover decoded but "
-					. CACHE_PATH . "covers/ did not receive the file — check permissions");
+					. COVERS_PATH . " did not receive the file — check permissions");
 			}
 		}
 	}
@@ -326,7 +336,7 @@ if ($meta !== null) {
 $metaFilename = ($meta->filename !== null && $meta->filename !== '') ? $meta->filename : null;
 
 if ($type == 'fb2') {
-	$localFb2 = LOCAL_LIBRARY_PATH . $id . '.fb2';
+	$localFb2 = BOOK_CACHE_PATH . $id . '.fb2';
 	if (file_exists($localFb2)) {
 		extractFb2CoverFromZip($localFb2, $id);
 	} else {
@@ -379,9 +389,9 @@ if ($type == 'fb2') {
 }
 
 if ($small) {
-	$fname = CACHE_PATH . "covers/$id-small.jpg";
+	$fname = COVERS_PATH . "$id-small.jpg";
 } else {
-	$fname = CACHE_PATH . "covers/$id.jpg";
+	$fname = COVERS_PATH . "$id.jpg";
 }
 if (file_exists($fname)) {
 	// A cover was just produced, so drop any miss recorded earlier rather than
@@ -389,6 +399,7 @@ if (file_exists($fname)) {
 	// the cached path at the top of the file: that one serves every cover on
 	// every page and must not pay for a syscall that changes nothing.
 	@unlink(cover_miss_marker($id));
+	cover_account($id);
 	lastm($fname);
 } else {
 	// The extractors above have already logged why they came up empty. Record

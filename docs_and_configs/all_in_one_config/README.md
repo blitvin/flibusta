@@ -65,14 +65,14 @@ Let's Encrypt его не подтвердит). Здесь придётся в�
 
 ## Запуск
 
-Все относительные пути в файле (`./cache`, `./Flibusta.Net`, `./secrets`,
-`./phpdocker`) рассчитаны на корень репозитория, и образ библиотеки собирается из
+Все относительные пути в файле (`./cache`, `./workspace`, `./local_books`,
+`./Flibusta.Net`, `./secrets`, `./phpdocker`) рассчитаны на корень репозитория, и образ библиотеки собирается из
 самого репозитория. Compose же по умолчанию считает относительные пути от директории
 compose-файла, поэтому директорию проекта нужно указать явно:
 
 ```bash
 cd <корень репозитория>
-mkdir -p cache Flibusta.Net FlibustaSQL secrets
+mkdir -p cache workspace local_books Flibusta.Net FlibustaSQL secrets
 # пароли: по одной строке в файле, без перевода строки в конце
 docker compose -f docs_and_configs/all_in_one_config/docker-compose.yml \
        --project-directory . up -d
@@ -84,9 +84,11 @@ docker compose -f docs_and_configs/all_in_one_config/docker-compose.yml \
 
 | Путь | Что это |
 |---|---|
-| `./Flibusta.Net` | zip-архивы Флибусты (монтируется в контейнер только для чтения) |
+| `./Flibusta.Net` | zip-архивы Флибусты (`/libraries/flibusta`, только для чтения) |
+| `./local_books` | книги, добавленные локально, ежедневные обновления (`daily/`), источники обложек (`attached/`) — `/libraries/local` |
 | `./FlibustaSQL` | сюда скачиваются дампы БД |
-| `./cache` | рабочая директория библиотеки: обложки, логи, временные файлы |
+| `./workspace` | рабочие файлы: журналы, блокировки, статус команд, индекс архивов — `/workspace` |
+| `./cache` | только кэш: распакованные книги, PDF, обложки — `/cache`, можно очищать |
 | `./secrets/postgres_admin_pwd.txt` | пароль администратора Postgres |
 | `./secrets/flibusta_pwd.txt` | пароль пользователя БД `flibusta` |
 | `./secrets/flibusta_app_admin_pwd.txt` | пароль администратора библиотеки |
