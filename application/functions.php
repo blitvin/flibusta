@@ -86,6 +86,47 @@ function validate_csrf_token($token) {
 	return hash_equals($_SESSION['csrf_token'], $token);
 }
 
+/**
+ * Flibusta's Drupal BBCode "[collapse collapsed title=X]...[/collapse]" (tables of
+ * contents, notes, imprint data - ~32k of them in the annotations) as a native
+ * <details> block, collapsed unless the tag lacks the "collapsed" flag.
+ *
+ * Blocks can nest, so the innermost one (a body with no further "[collapse") is
+ * converted first, until nothing matches. Tags left unpaired by a broken
+ * annotation are dropped rather than shown. The title is decoded and re-escaped,
+ * so it is safe however the sanitizer left its entities.
+ */
+function bbc_collapse_to_html($content) {
+  $re = '/\[collapse((?:\s+collapsed)?)(?:\s+title=([^\]]*))?\s*\]\s*((?:(?!\[collapse).)*?)\s*\[\/collapse\]/su';
+  for ($i = 0; $i < 20; $i++) {
+    $next = preg_replace_callback($re, function ($m) {
+      $title = trim($m[2] ?? '');
+      if ($title === '') {
+        $title = 'Подробнее';
+      }
+      $open = trim($m[1]) === '' ? ' open' : '';
+      return "<details class='bbc-collapse'$open><summary>"
+        . htmlspecialchars(html_entity_decode($title, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8')
+        . "</summary>" . $m[3] . "</details>";
+    }, $content);
+    if ($next === null || $next === $content) {
+      break;
+    }
+    $content = $next;
+  }
+  return preg_replace('/\[\/?collapse[^\]]*\]/u', '', $content);
+}
+
+/**
+ * Annotation text for a short, plain preview: collapse blocks (contents lists,
+ * imprint data) are dropped whole, the remaining BBCode tags are removed but
+ * their text kept. Only known tag names, so a literal "[the ...]" survives.
+ */
+function bbc_strip($content) {
+  $content = preg_replace('/\[collapse[^\]]*\].*?\[\/collapse\]/su', ' ', $content);
+  return preg_replace('/\[\/?(?:b|i|u|s|ul|li|url|img|color|size|quote|hr|float|sup|sub|collapse)(?:=[^\]]*|\s[^\]]*)?\]/iu', '', $content);
+}
+
 function bbc2html($content) {
   $search = array (
     '/(\[b\])(.*?)(\[\/b\])/',
@@ -104,6 +145,7 @@ function bbc2html($content) {
   );
 
   $out = preg_replace($search, $replace, $content);
+  $out = bbc_collapse_to_html($out);
 
   // [url] tags build the whole anchor in a callback so the URL is validated and
   // escaped BEFORE it becomes an attribute. Interpolating the captured URL
@@ -480,9 +522,9 @@ function book_info_pg($book, $webroot = '', $full = false) {
 	echo "<div style='font-size: 0.8em;'>";
 	if (isset($book->body)) {
 		if ($full) {
-			echo "<p>" . trim($book->body) . "</p>";
+			echo "<div class='annotation'>" . bbc2html(trim($book->body)) . "</div>";
 		} else {
-			echo "<p>" . cut_str(trim(strip_tags($book->body))) . "</p>";
+			echo "<p>" . cut_str(trim(strip_tags(bbc_strip($book->body)))) . "</p>";
 		}
 	}
 	echo "</div>";

@@ -531,3 +531,12 @@ section1 section p {
 	font-weight: bold;
 	font-size: 1.1rem;
 }
+
+/* [collapse] blocks from Flibusta annotations (bbc_collapse_to_html()) */
+details.bbc-collapse {
+	margin: .5em 0;
+}
+details.bbc-collapse > summary {
+	cursor: pointer;
+	font-weight: 600;
+}
