@@ -85,14 +85,14 @@ $lastUrl  = $baseUrl . $sep . 'page=' . ($totalPages - 1);
 
 echo <<< _XML
 <feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:os="http://a9.com/-/spec/opensearch/1.1/" xmlns:opds="http://opds-spec.org/2010/catalog">
-<id>tag:root:home</id>
+<id>tag:flibusta-at-home,2024:root:home</id>
 _XML;
 echo "<title>Книги $title</title>";
 echo "<updated>$opds_updated</updated>";
 echo "<os:totalResults>$totalCount</os:totalResults>";
 echo "<os:itemsPerPage>" . OPDS_FEED_COUNT . "</os:itemsPerPage>";
 echo "<os:startIndex>" . ($offset + 1) . "</os:startIndex>";
-echo "\n<icon>/favicon.ico</icon>";
+echo "\n<icon>$webroot/favicon.ico</icon>";
 echo "\n<link href=\"$webroot/opds-opensearch.xml.php\" rel=\"search\" type=\"application/opensearchdescription+xml\" />";
 echo "\n<link href=\"$webroot/opds/search?q={searchTerms}\" rel=\"search\" type=\"application/atom+xml\" />";
 echo "\n<link href=\"$webroot/opds/\" rel=\"start\" type=\"application/atom+xml;profile=opds-catalog\" />";

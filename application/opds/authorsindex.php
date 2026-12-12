@@ -11,12 +11,12 @@ echo '<?xml version="1.0" encoding="utf-8"?>';
 $self_url = "$webroot/opds/authorsindex" . ($letters !== '' ? '?letters=' . urlencode($letters_lc) : '');
 echo <<< _XML
  <feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:os="http://a9.com/-/spec/opensearch/1.1/" xmlns:opds="http://opds-spec.org/2010/catalog">
- <id>tag:root:authors</id>
+ <id>tag:flibusta-at-home,2024:root:authors</id>
  <title>Книги по авторам</title>
  <updated>$opds_updated</updated>
- <icon>/favicon.ico</icon>
+ <icon>$webroot/favicon.ico</icon>
  <link href="$webroot/opds-opensearch.xml.php" rel="search" type="application/opensearchdescription+xml" />
- <link href="$webroot/opds/authorsindex?letters={searchTerms}" rel="search" type="application/atom+xml" />
+ <link href="$webroot/opds/search?by=author&amp;q={searchTerms}" rel="search" type="application/atom+xml" />
  <link href="$webroot/opds" rel="start" type="application/atom+xml;profile=opds-catalog" />
  <link href="$self_url" rel="self" type="application/atom+xml;profile=opds-catalog" />
 

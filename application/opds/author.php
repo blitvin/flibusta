@@ -34,9 +34,9 @@ if ($a = $stmt->fetchObject()){
         echo "<title>$author_name_x : Книги по сериям</title>";
         echo "<updated>$opds_updated</updated>";
         echo <<< _XML
-        <icon>/favicon.ico</icon>
+        <icon>$webroot/favicon.ico</icon>
         <link href="$webroot/opds-opensearch.xml.php" rel="search" type="application/opensearchdescription+xml" />
-        <link href="$webroot/opds/search?by=author&amp;searchTerm={searchTerms}" rel="search" type="application/atom+xml" />
+        <link href="$webroot/opds/search?by=author&amp;q={searchTerms}" rel="search" type="application/atom+xml" />
         <link href="$webroot/opds" rel="start" type="application/atom+xml;profile=opds-catalog" />
         _XML;
         $sequences = $dbh->prepare("SELECT distinct sn.seqid seqid, sn.seqname seqname
@@ -58,9 +58,9 @@ if ($a = $stmt->fetchObject()){
         echo "<title>$author_name_x</title>";
         echo "<updated>$opds_updated</updated>";
         echo <<< _XML
-        <icon>/favicon.ico</icon>
+        <icon>$webroot/favicon.ico</icon>
         <link href="$webroot/opds-opensearch.xml.php" rel="search" type="application/opensearchdescription+xml" />
-        <link href="$webroot/opds/search?by=author&amp;searchTerm={searchTerms}" rel="search" type="application/atom+xml" />
+        <link href="$webroot/opds/search?by=author&amp;q={searchTerms}" rel="search" type="application/atom+xml" />
         <link href="$webroot/opds" rel="start" type="application/atom+xml;profile=opds-catalog" />
 
         _XML;

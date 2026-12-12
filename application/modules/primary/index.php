@@ -211,14 +211,18 @@ if (isset($_SESSION['filter_keyword'])) {
 }
 
 if (isset($_SESSION['search'])) {
+	// The title vector is joined only for ranking. Matching is a UNION of the
+	// two id sets, each found through its own GIN index: an OR across the two
+	// tables cannot use either index and scans every book (1.5 s+ per query).
 	$join .= 'LEFT JOIN libbook_ts bt ON bt.bookid = b.bookid ';
-	$filter .= "AND (bt.vector @@ websearch_to_tsquery('russian', :search)
-		OR EXISTS (
-			SELECT 1 FROM libavtor la2
+	$filter .= "AND b.bookid IN (
+			SELECT bt1.bookid FROM libbook_ts bt1
+			WHERE bt1.vector @@ websearch_to_tsquery('russian', :search)
+			UNION
+			SELECT la2.bookid FROM libavtor la2
 			JOIN libavtorname_ts at2 ON at2.avtorid = la2.avtorid
-			WHERE la2.bookid = b.bookid
-			AND at2.vector @@ websearch_to_tsquery('russian', :search2)
-		)) ";
+			WHERE at2.vector @@ websearch_to_tsquery('russian', :search2)
+		) ";
 	$cols .= "ts_rank(COALESCE(bt.vector, to_tsvector('russian', '')), websearch_to_tsquery('russian', :search3)) AS _ts_rank, ";
 	$order = "_ts_rank DESC, $order";
 
