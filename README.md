@@ -96,7 +96,6 @@ flibusta_net:
 | `FLIBUSTA_URL` | адрес Флибусты: оттуда скачиваются дампы БД, обложки, ежедневные обновления и, если включено, отсутствующие локально книги | `https://flibusta.is` |
 | `FLIBUSTA_ENABLE_MISSING_BOOK_DOWNLOAD` | скачивание «на лету» книг, которых нет в локальных архивах; `false` его выключает | включено |
 | `FLIBUSTA_LOCAL_DUPLICATE_POLICY` | что делать, если книга, добавленная через «Добавить книгу», появилась в новом дампе: `keep_both` - оставить обе, `prefer_dump` - оставить книгу из дампа | `keep_both` |
-| `MAX_FB2_SIZE_2_DISPLAY` | fb2 больше этого размера (в байтах) не открываются в браузере, только скачиваются | 100000000 |
 
 **Кэш** (`/cache`, подробнее - в [README external_services](docs_and_configs/external_services_config/README.md#ограничение-размера-кэша))
 

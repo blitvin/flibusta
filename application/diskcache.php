@@ -185,7 +185,7 @@ function diskcache_known_total(): ?int
 
 /**
  * Every evictable unit: each entry of the cache directories, except that
- * books/comic/ is a container whose per-book directories are the units.
+ * books/comic/ and books/fb2img/ are containers whose per-book directories are the units.
  *
  * @return list<array{path:string, size:int, used:int}>
  */
@@ -205,7 +205,7 @@ function diskcache_scan(): array
 				continue;
 			}
 			$path = $dir . $name;
-			if ($dir === BOOK_CACHE_PATH && $name === 'comic' && is_dir($path)) {
+			if ($dir === BOOK_CACHE_PATH && ($name === 'comic' || $name === 'fb2img') && is_dir($path)) {
 				foreach (@scandir($path) ?: [] as $sub) {
 					if ($sub !== '.' && $sub !== '..') {
 						$add($path . '/' . $sub);

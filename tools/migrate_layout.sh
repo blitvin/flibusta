@@ -233,7 +233,7 @@ mkdir -p "$LOCAL_LIBRARY_PATH" "$DAILY_LIBRARY_PATH" "$ATTACHED_PATH" \
          "$TMP_PATH" "$LOCKS_PATH" "$LOG_PATH" "$LOGIN_ATTEMPTS_PATH" \
          "$TIMESTAMPS_PATH" "$CLEARLIST_PATH" "$ETAG_PATH" \
          "$BOOK_CACHE_PATH" "$PDF_CACHE_PATH" "$COVERS_PATH" "$AUTHORS_PATH" \
-         "$CACHE_TMP_PATH" "$SQL_PATH"
+         "${BOOK_CACHE_PATH}fb2img" "$CACHE_TMP_PATH" "$SQL_PATH"
 # Leftovers of requests interrupted by the restart.
 find "$TMP_PATH" "$CACHE_TMP_PATH" -mindepth 1 -delete 2>/dev/null
 

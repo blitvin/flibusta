@@ -1597,6 +1597,78 @@ function book_open_source($dbh, int $id, string $ext): ?array {
 	return ['status' => 'ok', 'zip' => $zip, 'dbFilename' => $dbFilename];
 }
 
+/**
+ * Where an fb2 book can be STREAMED from, for XMLReader: its extracted copy in
+ * BOOK_CACHE_PATH (mirror download, inner zip), or its entry in the library
+ * archive as a zip:// URI that inflates on the fly. Neither loads the file into
+ * memory, which is what lets the reader view and the illustration endpoint
+ * handle an fb2 of any size.
+ *
+ * @return array{uri:?string, error:?string} error is a ready-to-show HTML notice
+ */
+function fb2_stream_uri($dbh, int $bid): array {
+	$src = book_open_source($dbh, $bid, 'fb2');
+	if ($src === null) {
+		return ['uri' => null, 'error' => '<b>Не удалось открыть книгу № ' . $bid
+			. ', вероятно zip файл с книгой отсутствует</b>'];
+	}
+	if ($src['status'] !== 'ok') {
+		return ['uri' => null, 'error' => '<b>Не удалось открыть архив с книгой</b>'];
+	}
+	$zip = $src['zip'];
+
+	$local = BOOK_CACHE_PATH . $bid . '.fb2';
+	if (is_file($local)) {
+		if ($zip !== null) {
+			$zip->close();
+		}
+		diskcache_used($local);
+		return ['uri' => $local, 'error' => null];
+	}
+
+	$unreadable = ['uri' => null, 'error' => '<b>Не удается прочесть файл в ZIP архиве</b>'];
+	if ($zip === null) {
+		return $unreadable;
+	}
+	$dbFilename = $src['dbFilename'];
+	$entry = ($dbFilename && strtolower(pathinfo($dbFilename, PATHINFO_EXTENSION)) === 'fb2')
+		? $dbFilename
+		: $bid . '.fb2';
+	$found = $zip->locateName($entry) !== false;
+	$archive = realpath($zip->filename);
+	$zip->close();
+	if (!$found || $archive === false) {
+		return $unreadable;
+	}
+	return ['uri' => 'zip://' . $archive . '#' . $entry, 'error' => null];
+}
+
+/**
+ * Opens an fb2 stream for XMLReader. PARSEHUGE because an illustration is one
+ * base64 text node that easily exceeds libxml's default 10 MB node limit; NONET so
+ * a DOCTYPE in an untrusted book cannot make the server fetch anything.
+ */
+function fb2_open_reader(string $uri): ?XMLReader {
+	$reader = new XMLReader();
+	if (!@$reader->open($uri, null, LIBXML_PARSEHUGE | LIBXML_NONET | LIBXML_COMPACT)) {
+		return null;
+	}
+	return $reader;
+}
+
+/** The book-local target of an fb2 <image>/<a> href (xlink namespace, any prefix), without '#'. */
+function fb2_local_href(DOMElement|XMLReader $n): string {
+	$href = $n instanceof DOMElement
+		? $n->getAttributeNS('http://www.w3.org/1999/xlink', 'href')
+		: (string)$n->getAttributeNs('href', 'http://www.w3.org/1999/xlink');
+	return str_starts_with($href, '#') ? substr($href, 1) : '';
+}
+
+/** Cache directory of one fb2 book's extracted illustrations (an eviction unit). */
+function fb2_image_dir(int $bid): string {
+	return BOOK_CACHE_PATH . 'fb2img/' . $bid . '/';
+}
+
 /* ===================================================================== caches
  *
  * Library content (the lib* tables and book_zip) only changes when a dump is

@@ -29,12 +29,6 @@ define('COUNT_BOOKS', true);
 include(ROOT_PATH . 'functions.php');
 include(ROOT_PATH . 'dbinit.php');
 include_once(ROOT_PATH . 'webroot.php');
-$strFb2size = getenv('MAX_FB2_SIZE_2_DISPLAY');
-if (is_numeric($strFb2size) && (((int)$strFb2size) > 1000000)) {
-    define('MAX_FB2_SIZE_2_DISPLAY',(int)$strFb2size);
-} else {
-    define('MAX_FB2_SIZE_2_DISPLAY', 100000000);
-}
 
 $_trustedNet = getenv("FLIBUSTA_TRUSTED_NET") ?: "";
 if ($_trustedNet !== '' && !isValidIpOrSubnet($_trustedNet)) {

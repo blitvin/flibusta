@@ -255,7 +255,6 @@ line per request — the way to check that a hot path really is DB-free.
 - `FLIBUSTA_ENABLE_MISSING_BOOK_DOWNLOAD` — enable on-the-fly download of missing books
 - `FLIBUSTA_LOCAL_DUPLICATE_POLICY` — `keep_both` (default) or `prefer_dump`: what to
   do when a locally added book also appears in a newly imported dump
-- `MAX_FB2_SIZE_2_DISPLAY` — max fb2 size rendered in-browser
 - `FLIBUSTA_DBHOST` / `FLIBUSTA_DBNAME` / `FLIBUSTA_DBUSER` / `FLIBUSTA_DBTYPE` and
   `FLIBUSTA_DBPASSWORD` (or `FLIBUSTA_DBPASSWORD_FILE`) — database connection
 - `POSTGRES_ADMIN_DBPASSWORD_FILE` — Postgres admin password (DB provisioning)
