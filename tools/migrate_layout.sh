@@ -108,11 +108,27 @@ for l in /libraries/flibusta /libraries/local /workspace; do
   [ -L "$l" ] && rm -f "$l"
 done
 
+# When /libraries is mounted as one volume its subdirectories do not exist on
+# the first start; create them there, or the checks below would take a missing
+# directory for an unmounted one and fall back to compatibility mode.
+if on_volume /libraries; then
+  mkdir -p /libraries/local
+fi
+
 COMPAT=""
-if on_volume /libraries/flibusta; then
+# An empty /libraries/flibusta on the volume (left by an earlier start without
+# archives) does not hide archives that are still mounted at /flibusta.
+if on_volume /libraries/flibusta && \
+   { [ -n "`ls -A /libraries/flibusta 2>/dev/null`" ] || \
+     [ -z "`ls -A /flibusta 2>/dev/null`" ]; }; then
   :
 elif [ -d /flibusta ] && [ -n "`ls -A /flibusta 2>/dev/null`" ]; then
-  ln -s /flibusta /libraries/flibusta
+  [ -d /libraries/flibusta ] && rmdir /libraries/flibusta 2>/dev/null
+  if [ -e /libraries/flibusta ]; then
+    warn "/libraries/flibusta is empty but cannot be replaced by a link to /flibusta - mount the archives at /libraries/flibusta"
+  else
+    ln -s /flibusta /libraries/flibusta
+  fi
   COMPAT="${COMPAT}<каталог с архивами Флибусты>:/libraries/flibusta:ro   (сейчас смонтирован как /flibusta)
 "
 else
