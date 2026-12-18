@@ -28,8 +28,9 @@ RUN chmod +x /tools/*.sh; chmod +x /tools/app_topg
 WORKDIR "/application"
 # No VOLUME declarations on purpose. The container expects these mounts (see the
 # compose files under docs_and_configs/):
-#   /libraries/flibusta  Flibusta zip archives, read-only
-#   /libraries/local     locally added books, daily archives, covers sources
+#   /libraries           books; local/ (locally added books, daily archives,
+#                        covers sources) is a directory of this volume
+#   /libraries/flibusta  Flibusta zip archives, read-only, nested in /libraries
 #   /workspace           logs, locks, status, archive index
 #   /cache               evictable cache (extracted books, PDFs, covers)
 #   /sql                 DB dumps

@@ -149,9 +149,10 @@ All paths are defined in `application/paths.php` (PHP, included by `init.php`,
 `functions.php` and the CLI tools) and mirrored in `tools/paths.sh` (sourced by
 the shell scripts) — keep the two in sync, never hardcode a path. Three trees:
 
-- `/libraries` — permanent books. `flibusta/` (`LIBRARY_PATH`, the Flibusta
-  archives, read-only); `local/` (`LOCAL_LIBRARY_PATH`, addbook one-book zips);
-  `local/daily/` (`DAILY_LIBRARY_PATH`, daily and torrent range archives — the only
+- `/libraries` — permanent books, mounted as one volume. `flibusta/`
+  (`LIBRARY_PATH`, the Flibusta archives, a read-only mount nested in it);
+  `local/` (`LOCAL_LIBRARY_PATH`, a directory of the volume, addbook one-book
+  zips); `local/daily/` (`DAILY_LIBRARY_PATH`, daily and torrent range archives — the only
   ones `update_zip_list.php` deletes once superseded); `local/attached/`
   (`ATTACHED_PATH`, `lib.a/lib.b.attached.zip`, author photo and cover sources)
 - `/workspace` — operational state, never evicted: `status` (`ADMINOPSTATUSFILE`),

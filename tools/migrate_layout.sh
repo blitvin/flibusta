@@ -4,12 +4,16 @@
 # safe to re-run after an interruption.
 #
 # Layout 2 (see application/paths.php):
-#   /libraries/flibusta  Flibusta archives (ro)       - was /flibusta
-#   /libraries/local     addbook one-book zips        - were in /cache/local
-#     daily/             daily and torrent archives   - were in /cache/local
-#     attached/          lib.a/lib.b.attached.zip     - were in /cache
+#   /libraries           one volume holding the libraries:
+#     flibusta/          Flibusta archives (ro mount) - was /flibusta
+#     local/             addbook one-book zips        - were in /cache/local
+#       daily/           daily and torrent archives   - were in /cache/local
+#       attached/        lib.a/lib.b.attached.zip     - were in /cache
 #   /workspace           status, logs, locks, ...     - were in /cache
 #   /cache               books/ pdf/ covers/ authors/ - only evictable items
+#
+# Version 2.0 mounted /libraries/local on its own instead of /libraries; such a
+# setup keeps working as it is.
 #
 # A container started with the old mounts only (/flibusta and /cache) keeps
 # working in COMPATIBILITY MODE: /libraries/flibusta is a symlink to /flibusta,
@@ -108,9 +112,10 @@ for l in /libraries/flibusta /libraries/local /workspace; do
   [ -L "$l" ] && rm -f "$l"
 done
 
-# When /libraries is mounted as one volume its subdirectories do not exist on
-# the first start; create them there, or the checks below would take a missing
-# directory for an unmounted one and fall back to compatibility mode.
+# /libraries is a volume, and the archives are a separate read-only mount
+# nested in it. local/ is an ordinary directory of the volume that does not
+# exist on the first start; create it, or the check below would take it for an
+# unmounted one and fall back to compatibility mode.
 if on_volume /libraries; then
   mkdir -p /libraries/local
 fi
@@ -154,6 +159,7 @@ else
 "
 fi
 
+# Also true for a 2.0 setup that mounts /libraries/local on its own.
 if on_volume /libraries/local; then
   :
 else
@@ -164,7 +170,7 @@ else
     mkdir -p /cache/.libraries_local
     ln -s /cache/.libraries_local /libraries/local
   fi
-  COMPAT="${COMPAT}<каталог для добавленных книг>:/libraries/local
+  COMPAT="${COMPAT}<каталог библиотек>:/libraries
 "
 fi
 
@@ -239,7 +245,7 @@ if [ -d /cache/.workspace ] && [ ! -L /workspace ]; then
   move_tree /cache/.workspace /workspace
 fi
 if [ -d /cache/.libraries_local ] && [ ! -L /libraries/local ]; then
-  log "moving /cache/.libraries_local into the /libraries/local volume"
+  log "moving /cache/.libraries_local into /libraries/local"
   move_tree /cache/.libraries_local /libraries/local
 fi
 

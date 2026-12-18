@@ -344,7 +344,16 @@ function fb2_emit_node(DOMNode $n, array $ctx): void {
 	if ($name === 'image') {
 		$target = fb2_local_href($n);
 		if ($target !== '') {
-			echo '<img style="width:100%;" alt="" src="',
+			// Natural size, shrunk to the frame width only when wider (the img
+			// rule in the page style) - stretching a small picture blurs it. An
+			// image standing between paragraphs is centred; one inside a
+			// paragraph or verse line stays inline. The streaming reader
+			// expands each block of a section on its own, so a block-level image
+			// arrives without an element parent.
+			$parent = $n->parentNode;
+			$block = !($parent instanceof DOMElement)
+				|| in_array($parent->localName, ['section', 'body'], true);
+			echo '<img', $block ? ' class="fb2-img-block"' : '', ' alt="" src="',
 				htmlspecialchars($ctx['img'] . rawurlencode($target), ENT_QUOTES, 'UTF-8'), '">';
 		}
 		return;
@@ -579,6 +588,7 @@ while (ob_get_level() > 0) {
 <style>
 body { margin: 0; padding: 0 0.3rem; background: #fff; }
 img { max-width: 100%; height: auto; }
+img.fb2-img-block { display: block; margin: 0.5em auto; }
 </style>
 </head>
 <body class="reader">

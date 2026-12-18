@@ -16,7 +16,7 @@
 |---|---|---|---|
 ## Версии 1.x и 2.x
 
-Версия 2.x изменила раскладку томов: архивы Флибусты монтируются в `/libraries/flibusta` (было `/flibusta`), добавленные книги и ежедневные обновления лежат в `/libraries/local`, рабочие файлы - в `/workspace`, а в `/cache` остался только кэш, размер которого теперь можно ограничить (`FLIBUSTA_CACHE_MAX_SIZE`). При первом старте контейнер переносит данные сам; если новые тома не добавлены, он работает в режиме совместимости и предупреждает об этом. Чеклист перехода: [Переход с версии 1.x на 2.x](https://elfwood.org/elfblog/ru/posts/flibusta-at-home-migration-v2/).
+Версия 2.x изменила раскладку томов: архивы Флибусты монтируются в `/libraries/flibusta` (было `/flibusta`), добавленные книги и ежедневные обновления лежат в `/libraries/local` (том монтируется в `/libraries` целиком, архивы - внутрь него), рабочие файлы - в `/workspace`, а в `/cache` остался только кэш, размер которого теперь можно ограничить (`FLIBUSTA_CACHE_MAX_SIZE`). При первом старте контейнер переносит данные сам; если новые тома не добавлены, он работает в режиме совместимости и предупреждает об этом. Чеклист перехода: [Переход с версии 1.x на 2.x](https://elfwood.org/elfblog/ru/posts/flibusta-at-home-migration-v2/).
 
 Образ на Docker Hub публикуется с тегом мажорной версии: `blitvin/flibusta-at-home:2` - последняя версия 2.x, `blitvin/flibusta-at-home:1` - последняя 1.x. Используйте тег мажорной версии, а не `latest`: `latest` перескочит на следующую мажорную версию, которая может потребовать Ваших действий.
 
@@ -41,11 +41,11 @@
 4. Загрузите zip файлы книг в директорию volume flibusta( см. docker-compose.yml строку 
     -- '${директория с zip файлами с книгами флибусты}:/libraries/flibusta:ro'
 ) Докер образ, естественно, не содержит никаких книг, только сам движок библиотеки. Директория должна быть доступна для чтения для user id 82 (id user'а www-data в стандартном образе php-fpm).
-5. Позаботьтесь чтобы директории volume"ов /libraries/local, /workspace, /cache и /sql ( см. docker-compose.yml строки 
-    \- '${директория для локально добавленных книг}:/libraries/local'
+5. Позаботьтесь чтобы директории volume"ов /libraries, /workspace, /cache и /sql ( см. docker-compose.yml строки 
+    \- '${директория библиотек}:/libraries'
     \- '${директория в которую сервер будет слачивать dump БД Флибусты}:/sql'
     \- '${рабочая директория библиотеки}:/workspace'
-    \- '${директория для кэша}:/cache') были доступны для записи для user id 82. Назначение томов и переход со старой раскладки (когда всё лежало в /cache) описаны в [docs_and_configs/external_services_config/README.md](docs_and_configs/external_services_config/README.md#тома-volumes)
+    \- '${директория для кэша}:/cache') были доступны для записи для user id 82. В директории библиотек создайте подкаталог local/ с правом записи для user id 82 (контейнер создаст его и сам, если может писать в эту директорию). Назначение томов и переход со старой раскладки (когда всё лежало в /cache) описаны в [docs_and_configs/external_services_config/README.md](docs_and_configs/external_services_config/README.md#тома-volumes)
 6. Если Вы конфигурируете external_services, сделайте изменения добавьте конфигурацию сервиса библиотеки для nginx. Шаблон находится в docs_and_configs/external_services_config/flibusta.subdir.conf если Вы выбрали схему subdir ( https://mydomain.org/flibusta) или flibusta.subdomain.conf для схемы subdomain( https://flibusta.mydomain.org/). Проверьте директиву root, имя / адрес контейнера библтотеки . Для схемы subdir, вставьте include \{путь к flibnusta.conf внутри контейнера nginx\} в site-confs/default.conf, для subdomain,  добавьте flibusta.subdir.conf в site-confs. Пожалуйста, обратите внимание, что из-за разных конфигураций nginx настройка (директории конфигов, имена файлов и т.п. могут слегка отличаться, проверяйте и если надо изменяйте конфиги !)
 7. Если Вы конфигурируете external_services, в определения контейнера nginx добавьте в volumes: сервиса \- flibusta-at-home_flibusta_public_files:/srv/mylib:v,ro и в глобальный раздел volumes:
  

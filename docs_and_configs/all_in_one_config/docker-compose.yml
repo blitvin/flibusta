@@ -78,8 +78,10 @@ services:
         depends_on:
             - redis
         volumes:
+            # Books: one volume for /libraries (added books in local/), and the
+            # Flibusta archives mounted read-only inside it.
+            - './libraries:/libraries'
             - './Flibusta.Net:/libraries/flibusta:ro'
-            - './local_books:/libraries/local'
             - './FlibustaSQL:/sql'
             - './workspace:/workspace'
             - './cache/:/cache'

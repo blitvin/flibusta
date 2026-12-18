@@ -72,7 +72,7 @@ compose-файла, поэтому директорию проекта нужн�
 
 ```bash
 cd <корень репозитория>
-mkdir -p cache workspace local_books Flibusta.Net FlibustaSQL secrets
+mkdir -p cache workspace libraries/local Flibusta.Net FlibustaSQL secrets
 # пароли: по одной строке в файле, без перевода строки в конце
 docker compose -f docs_and_configs/all_in_one_config/docker-compose.yml \
        --project-directory . up -d
@@ -80,12 +80,17 @@ docker compose -f docs_and_configs/all_in_one_config/docker-compose.yml \
 
 Либо скопируйте файл в корень репозитория и запускайте обычным `docker compose up -d`.
 
+> **Обновление с 2.0.x.** Раньше добавленные книги лежали в `./local_books`
+> (том `/libraries/local`), теперь томом монтируется весь `./libraries`. Перед
+> пересозданием контейнера перенесите их: `mkdir -p libraries && mv local_books
+> libraries/local`. Иначе книги из раздела «Добавить» останутся без файлов.
+
 Что нужно подготовить:
 
 | Путь | Что это |
 |---|---|
-| `./Flibusta.Net` | zip-архивы Флибусты (`/libraries/flibusta`, только для чтения) |
-| `./local_books` | книги, добавленные локально, ежедневные обновления (`daily/`), источники обложек (`attached/`) — `/libraries/local` |
+| `./libraries` | том `/libraries`; в `local/` — книги, добавленные локально, ежедневные обновления (`local/daily/`), источники обложек (`local/attached/`) |
+| `./Flibusta.Net` | zip-архивы Флибусты, монтируются внутрь `/libraries` как `/libraries/flibusta`, только для чтения |
 | `./FlibustaSQL` | сюда скачиваются дампы БД |
 | `./workspace` | рабочие файлы: журналы, блокировки, статус команд, индекс архивов — `/workspace` |
 | `./cache` | только кэш: распакованные книги, PDF, обложки — `/cache`, можно очищать |

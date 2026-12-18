@@ -4,8 +4,8 @@
  *
  * Three trees, kept apart on purpose:
  *
- *   /libraries  permanent books. flibusta/ is the Flibusta archive collection
- *               (read-only); local/ holds books added by the addbook module,
+ *   /libraries  permanent books, one volume. flibusta/ is the Flibusta archive
+ *               collection (a read-only mount nested in it); local/ holds books added by the addbook module,
  *               local/daily/ the Flibusta daily archives, local/attached/ the
  *               lib.a/lib.b.attached.zip sources of author photos and covers.
  *   /workspace  operational state: status of the admin command, logs, locks,

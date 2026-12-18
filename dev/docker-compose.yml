@@ -68,10 +68,10 @@ services:
       - ../application:/application
       - ../tools:/tools
       - ./xdebug.ini:/usr/local/etc/php/conf.d/zz-xdebug.ini:ro
-      # Books from the NAS, read-only.
-      - books:/libraries/flibusta:ro
       # Working data. Kept out of the repo; see .gitignore.
-      - ./data/libraries_local:/libraries/local
+      - ./data/libraries:/libraries
+      # Books from the NAS, read-only, nested in /libraries.
+      - books:/libraries/flibusta:ro
       - ./data/sql:/sql
       - ./data/workspace:/workspace
       - ./data/cache:/cache
