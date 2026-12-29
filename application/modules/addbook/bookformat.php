@@ -107,32 +107,3 @@ function addbook_inspect_upload(string $path, string $origName, int $depth = 0) 
 	$inner['tmpdir'] = $tmpdir;
 	return $inner;
 }
-
-// Package the payload as the one-book zip in LOCAL_LIBRARY_PATH following the
-// existing naming convention, so book_zip range lookup and update_zip_list.php
-// pick it up with no changes. Inner entry name {id}.{ext} matches the
-// {id}.{ext} fallback in fb2.php/usr.php (no libfilename row needed).
-// Returns [zipPath, usrFlag] or throws RuntimeException.
-function addbook_package(int $bookid, string $ext, string $payloadPath): array {
-	if ($ext === 'fb2') {
-		$zipPath = LOCAL_LIBRARY_PATH . "f.fb2.$bookid-$bookid.zip";
-		$usr = 0;
-	} else {
-		$zipPath = LOCAL_LIBRARY_PATH . "f.usr-$bookid-$bookid.zip";
-		$usr = 1;
-	}
-	$zip = new ZipArchive();
-	if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-		throw new RuntimeException("cannot create $zipPath");
-	}
-	if (!$zip->addFile($payloadPath, "$bookid.$ext")) {
-		$zip->close();
-		@unlink($zipPath);
-		throw new RuntimeException("cannot add payload to $zipPath");
-	}
-	if (!$zip->close()) {
-		@unlink($zipPath);
-		throw new RuntimeException("cannot finalize $zipPath");
-	}
-	return [$zipPath, $usr];
-}

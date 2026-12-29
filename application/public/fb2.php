@@ -132,7 +132,7 @@ if ($final_format === '') {
 		exit;
 	}
 	$zip = new ZipArchive();
-	if (!$zip->open($zip_name)) {
+	if ($zip->open($zip_name) !== true) {
 		echo "NO ZIP";
 		exit;
 	}

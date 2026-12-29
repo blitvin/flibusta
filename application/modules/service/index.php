@@ -27,6 +27,8 @@ function serviceName2Label($opname) {
 			return "Добавить книги по magnet-ссылке";
 		case 'addtorrent':
 			return "Добавить книги из torrent-файла";
+		case 'libdedup':
+			return "Пересчитать дубликаты";
 		default:
 			return htmlspecialchars($opname, ENT_QUOTES, 'UTF-8');
 	}

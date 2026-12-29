@@ -83,12 +83,12 @@ __HTML
 $navItems = ['books' => ['primary', 'book'], 'authors' => ['authors', 'author'],
 	'series' => ['series'], 'genres' => ['genres'], 'fav' => ['fav', 'favlist'],
 	'help' => ['help'], 'service' => ['service'], 'users' => ['users'],
-	'addbook' => ['addbook'], 'settings' => ['settings']];
+	'addbook' => ['addbook'], 'libraries' => ['libraries'], 'settings' => ['settings']];
 $a = [];
 foreach ($navItems as $key => $mods) {
 	$a[$key] = in_array($url->mod, $mods, true) ? "active' aria-current='page" : '';
 }
-$adminActive = in_array($url->mod, ['service', 'users', 'addbook'], true) ? 'active' : '';
+$adminActive = in_array($url->mod, ['service', 'users', 'addbook', 'libraries'], true) ? 'active' : '';
 
 $is_admin = !empty($_SESSION['is_admin']);
 
@@ -124,6 +124,7 @@ echo  <<< __HTML
 					<li><a class='dropdown-item {$a['service']}' href="$webroot/service/">Сервис</a></li>
 					<li><a class='dropdown-item {$a['users']}' href="$webroot/users/">Пользователи</a></li>
 					<li><a class='dropdown-item {$a['addbook']}' href="$webroot/addbook/">Добавить книги</a></li>
+					<li><a class='dropdown-item {$a['libraries']}' href="$webroot/libraries/">Библиотеки</a></li>
 				</ul>
 			</li>
 __HTML;

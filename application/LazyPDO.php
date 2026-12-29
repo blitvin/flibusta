@@ -11,7 +11,7 @@
  *
  * It has to be a real PDO subclass rather than a wrapper object, because $dbh is
  * passed to code that type-hints PDO (PostgresSessionHandler::__construct,
- * sanitize_annotations.php, tools/merge_local_books.php) and to an `instanceof PDO`
+ * sanitize_annotations.php, tools/library_op.php) and to an `instanceof PDO`
  * check. The parent constructor is deliberately never called: PDO keeps its handle
  * in internal state, and every method that would touch that state is overridden
  * here to delegate to $inner instead. That also means any PDO method NOT overridden

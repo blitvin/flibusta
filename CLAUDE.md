@@ -102,7 +102,7 @@ All page requests are rewritten by the web server to `application/public/index.p
   - `index.php` — rendering
   - `module_menu.php` — optional module menu
   Current modules: `primary, book, author, authors, series, genres, fav, favlist,
-  help, opds, users, service, settings, addbook, 404`.
+  help, opds, users, service, settings, addbook, libraries, 404`.
 - **Admin / service operations** (`service` module) follow a shared pattern:
   a CSRF-protected POST is validated in `service/module.conf`, then `service/index.php`
   launches a `tools/*.sh` script in the background
@@ -131,17 +131,30 @@ All page requests are rewritten by the web server to `application/public/index.p
   `user_prefs_invalidate()` wherever it is written. `last_book` is the exception —
   written on every book view, read only at log-in, so it stays DB-only with a
   write-dedup marker in the cache.
-- **Locally added books** (`addbook` module, admin-only): stored durably in
-  `local_*` tables with ids from sequences starting at 10000000 (dump ids never
-  reach that); also dual-written into the `lib*` tables so they are live
+- **Libraries** (`application/library/`). A library is a row of the `libraries` table
+  (name, type, directory under `/libraries`, book id range) plus the class of its
+  type. Ranges never overlap (DB exclusion constraint), so a book id alone
+  identifies the library: `library_for_book()`. `Library` is the base class whose
+  optional operations default to "not supported"; `supports()` decides what the
+  `libraries` admin pages offer. New types are registered in `library_types()`.
+  Two built-in singletons, seeded by the migration, never created or deleted:
+  `flibusta` (0–9999999) and `local` (10000000–14999999). Authors unknown to
+  Flibusta get ids from `LOCAL_ID_BASE` (10000000) up in one id space shared by all
+  additional libraries.
+- **Local library** (`LocalLibrary`, books added through `addbook`): stored durably
+  in the `local_*` tables and copied into the `lib*` tables, so books are live
   immediately. The book file is packaged as a one-book zip
   (`/libraries/local/f.fb2.<id>-<id>.zip` or `f.usr-<id>-<id>.zip`, inner entry
-  `<id>.<ext>`) so the normal `book_zip` range lookup and `update_zip_list.php`
-  handle it unchanged. After each dump import (which TRUNCATEs the `lib*`
-  tables), `tools/merge_local_books.php` replays the `local_*` rows back,
-  applying `FLIBUSTA_LOCAL_DUPLICATE_POLICY`. Bookless authors are kept in the
-  DB as candidate authors for this module; regular search/browse/OPDS filter
-  them out at query level.
+  `<id>.<ext>`) so the normal archive lookup handles it. After each dump import
+  (which TRUNCATEs the `lib*` tables) `tools/library_op.php replay` copies the
+  rows back - before `cleanup_db.sql`, or genres only local books use would be lost.
+- **Duplicates.** `tools/library_op.php dedup` runs after every import and archive
+  rescan (it needs a current archive index) and from the library page. A local book
+  with the same md5 as a Flibusta book is deleted, its favorites and reading
+  positions moved to the Flibusta id - but only if Flibusta's file really is in an
+  archive. Same title + author is only listed (`library_duplicates`).
+  Bookless authors are kept in the DB as candidate authors for `addbook`; regular
+  search/browse/OPDS filter them out at query level.
 
 ## Runtime layout (Docker volumes) & key constants
 
@@ -254,8 +267,6 @@ line per request — the way to check that a hot path really is DB-free.
   still require auth).
 - `FLIBUSTA_ALLOW_ADMIN_ACCESS_BY_HTTP` — allow admin access over plain HTTP
 - `FLIBUSTA_ENABLE_MISSING_BOOK_DOWNLOAD` — enable on-the-fly download of missing books
-- `FLIBUSTA_LOCAL_DUPLICATE_POLICY` — `keep_both` (default) or `prefer_dump`: what to
-  do when a locally added book also appears in a newly imported dump
 - `FLIBUSTA_DBHOST` / `FLIBUSTA_DBNAME` / `FLIBUSTA_DBUSER` / `FLIBUSTA_DBTYPE` and
   `FLIBUSTA_DBPASSWORD` (or `FLIBUSTA_DBPASSWORD_FILE`) — database connection
 - `POSTGRES_ADMIN_DBPASSWORD_FILE` — Postgres admin password (DB provisioning)

@@ -3,10 +3,10 @@ error_reporting(E_ALL);
 include('/application/dbinit.php');
 include_once('/application/zipindex.php');
 
-require_once('/application/paths.php');
-// Archives are looked for in three places: the Flibusta collection (read-only),
-// the locally added one-book zips, and the daily archives. Only daily archives
-// are ever deleted here - once the main collection covers their range.
+require_once('/application/library/registry.php');
+// Each library says where its archives are and whether they overlap (see
+// application/library/). Only Flibusta's daily archives are ever deleted here -
+// once the main collection covers their range.
 class BooksFile {
     public function __construct (
         public int $startId,
@@ -59,52 +59,41 @@ function parseArchiveRange(string $entry): ?array {
     return [$start, $end];
 }
 
-function findMinimalCoverage(array $files ) : ?array {
+/**
+ * The smallest set of archives covering every id that any of them covers.
+ * $next is the lowest id not covered yet; ranges are inclusive at both ends, so an
+ * archive of a single book (start == end) counts like any other.
+ */
+function findMinimalCoverage(array $files ) : array {
     if (!$files) {
         return [];
     }
     usort($files, [BooksFile::class, 'compare']);
     $result = [];
-    $currentEnd = $files[0]->startId;
+    $next = $files[0]->startId;
+    $target = max(array_map(static fn($f) => $f->endId, $files));
+    $best = null;
     $i = 0;
     $n = count($files);
 
-    $targetB = 0;
-    for($j=0; $j <$n ; $j++) {
-        if ($targetB < $files[$j]->endId)
-            $targetB = $files[$j]->endId;
-    }
-
-    while($currentEnd < $targetB) {
-        $bestFile = null;
-        $maxReach = $currentEnd;
-        while ($i < $n && $files[$i]->startId <= $currentEnd) {
-            if ($files[$i]->endId > $maxReach){
-                $maxReach = $files[$i]->endId;
-                $bestFile = $files[$i];
+    while ($next <= $target) {
+        while ($i < $n && $files[$i]->startId <= $next) {
+            if ($best === null || $files[$i]->endId > $best->endId) {
+                $best = $files[$i];
             }
             $i++;
         }
-
-        if ($bestFile == null) {
-            // A hole in the collection: no archive starts at or before the current
-            // position. Jump to the next archive there is. Reading $files[$i] before
-            // the bounds check used to raise an Error here once the list ran out,
-            // which aborted the whole rescan.
+        if ($best === null || $best->endId < $next) {
+            // A hole in the collection: go on from the next archive there is.
             if ($i >= $n) {
-                fwrite(STDERR, "Got a gap current_end = " . $currentEnd . ", no archives left" . PHP_EOL);
                 break;
             }
-            fwrite(STDERR, "Got a gap current_end = " .$currentEnd." next elem start at ".$files[$i]->startId.PHP_EOL);
-            $bestFile = $files[$i];
-            $maxReach = $files[$i]->endId;
+            fwrite(STDERR, "Got a gap at " . $next . ", next archive starts at " . $files[$i]->startId . PHP_EOL);
+            $next = $files[$i]->startId;
+            continue;
         }
-        $result[] = $bestFile;
-        $currentEnd =$maxReach +1;
-
-        if ($currentEnd > $targetB){
-            break;
-        }
+        $result[] = $best;
+        $next = $best->endId + 1;
     }
     return $result;
 }
@@ -112,8 +101,10 @@ function findMinimalCoverage(array $files ) : ?array {
 /**
  * Adds every archive in $dir that declares an id range. Paths are stored in full,
  * since the same file name may in principle appear in more than one directory.
+ * Archives outside the library's id range are left to the library they belong to.
  */
-function scanArchiveDir(string $dir, bool $local, array &$fb2, array &$usr): void {
+function scanArchiveDir(Library $library, string $dir, array &$fb2, array &$usr): void {
+    $local = $dir !== LIBRARY_PATH;
     $handle = @opendir($dir);
     if ($handle === false) {
         fwrite(STDERR, "Cannot open $dir, skipping it" . PHP_EOL);
@@ -132,6 +123,11 @@ function scanArchiveDir(string $dir, bool $local, array &$fb2, array &$usr): voi
             continue;
         }
         [$startId, $endId] = $range;
+        if (!$library->containsId($startId) || !$library->containsId($endId)) {
+            $GLOBALS['outOfRange'][$dir . $entry] = true;
+            continue;
+        }
+        $GLOBALS['inRange'][$dir . $entry] = true;
         if (strpos($entry, "fb2") !== false) {
             $fb2[] = new BooksFile($startId, $endId, $dir . $entry, $local);
         } else {
@@ -143,12 +139,24 @@ function scanArchiveDir(string $dir, bool $local, array &$fb2, array &$usr): voi
 
 $bookfilesfb2 = [];
 $bookfilesusr = [];
-scanArchiveDir(LIBRARY_PATH, false, $bookfilesfb2, $bookfilesusr);
-scanArchiveDir(LOCAL_LIBRARY_PATH, true, $bookfilesfb2, $bookfilesusr);
-scanArchiveDir(DAILY_LIBRARY_PATH, true, $bookfilesfb2, $bookfilesusr);
-
-$filteredFb2 = findMinimalCoverage($bookfilesfb2);
-$filteredUsr = findMinimalCoverage($bookfilesusr);
+$filteredFb2 = [];
+$filteredUsr = [];
+$inRange = [];
+$outOfRange = [];
+foreach (library_all($dbh) as $library) {
+    $fb2 = [];
+    $usr = [];
+    foreach ($library->archiveDirs() as $dir) {
+        scanArchiveDir($library, $dir, $fb2, $usr);
+    }
+    array_push($bookfilesfb2, ...$fb2);
+    array_push($bookfilesusr, ...$usr);
+    array_push($filteredFb2, ...($library->archivesOverlap() ? findMinimalCoverage($fb2) : $fb2));
+    array_push($filteredUsr, ...($library->archivesOverlap() ? findMinimalCoverage($usr) : $usr));
+}
+foreach (array_diff_key($outOfRange, $inRange) as $path => $_) {
+    fwrite(STDERR, "Skipping $path: its ids belong to no library that uses this directory" . PHP_EOL);
+}
 fwrite(STDERR, "Total fb2 files :" . count($bookfilesfb2). " filtered:".count($filteredFb2).PHP_EOL);
 fwrite(STDERR,"Total usr files:" .count ($bookfilesusr)." filtered".count($filteredUsr).PHP_EOL);
 

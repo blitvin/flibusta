@@ -9,13 +9,6 @@ define('ROOT_PATH', '/application/');
 // All filesystem locations (/libraries, /workspace, /cache) and the cache
 // eviction settings live in paths.php, shared with the CLI tools.
 include_once(ROOT_PATH . 'paths.php');
-// First id assigned to locally added books/authors (addbook module). Flibusta
-// dump ids are far below this, so `id >= LOCAL_ID_BASE` identifies local
-// records and `id < LOCAL_ID_BASE` restricts a query to dump content.
-// Must stay in sync with local_book_id_seq / local_author_id_seq (see
-// tools/postgres_init.sql) and with the guarded define in
-// tools/merge_local_books.php, which runs standalone under the CLI.
-define('LOCAL_ID_BASE', 10000000);
 define('RECORDS_PAGE', 10);
 // Upper bound on a user's personal hidden-genre list. Also bounds the inlined
 // IN (...) list built in modules/primary/index.php.

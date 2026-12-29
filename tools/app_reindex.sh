@@ -21,6 +21,8 @@ fi
 
 echo "Создание индекса zip-файлов"
 php /tools/update_zip_list.php  > "${LOG_PATH}update_zip_list.log"
+echo "Поиск дубликатов в дополнительных библиотеках"
+php /tools/library_op.php dedup
 # Расположение книг по архивам изменилось — сбрасываем кэш описаний книг
 php /tools/cache_bump.php >> "${LOG_PATH}update_zip_list.log" 2>&1
 echo "Сканирование zip-файлов завершено"

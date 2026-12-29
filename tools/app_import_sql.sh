@@ -49,11 +49,13 @@ echo "Starting DB import" > "${LOG_PATH}dbupdate.log"
 echo "Очистка HTML в аннотациях (allow-list sanitizer)"
 php /application/sanitize_annotations.php >> "${LOG_PATH}dbupdate.log" 2>&1
 
+# До подчистки: иначе из справочника пропадут жанры, которые есть только у книг
+# дополнительных библиотек.
+echo "Восстановление книг дополнительных библиотек"
+php /tools/library_op.php replay
+
 echo "Подчистка БД. Стираем серии и жанры у которых нет ни одной книги"
 $SQL_CMD -f /tools/cleanup_db.sql
-
-echo "Восстановление локально добавленных книг"
-php /tools/merge_local_books.php >> "${LOG_PATH}dbupdate.log"
 
 echo "Обновление полнотекстовых индексов"
 $SQL_CMD -f /tools/update_vectors.sql >> "${LOG_PATH}dbupdate.log"
@@ -61,6 +63,10 @@ $SQL_CMD -f /tools/update_vectors.sql >> "${LOG_PATH}dbupdate.log"
 echo "Создание индекса zip-файлов"
 php /tools/update_zip_list.php  >> "${LOG_PATH}dbupdate.log"
 date > "${TIMESTAMPS_PATH}app_reindex"
+
+# После индекса архивов: копия удаляется, только если книга Флибусты есть в архивах
+echo "Поиск дубликатов в дополнительных библиотеках"
+php /tools/library_op.php dedup
 
 # Всё содержимое библиотеки перезагружено — сбрасываем кэш описаний книг
 php /tools/cache_bump.php >> "${LOG_PATH}dbupdate.log" 2>&1

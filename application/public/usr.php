@@ -136,7 +136,7 @@ function book_not_available(int $id): never {
 	header('Content-Type: text/html; charset=UTF-8');
 	echo "<!doctype html><meta charset='utf-8'><title>Книга недоступна</title>";
 	echo "<p>Файл книги № " . intval($id) . " недоступен: его нет в локальных архивах"
-		. ", и скачать его с зеркала Флибусты не удалось.</p>";
+		. ($id < LOCAL_ID_BASE ? ", и скачать его с зеркала Флибусты не удалось" : "") . ".</p>";
 	exit;
 }
 
@@ -158,7 +158,7 @@ if ($zip_name === '') {
 }
 $zip = new ZipArchive();
 
-if (!$zip->open($zip_name)) {
+if ($zip->open($zip_name) !== true) {
 	error_log("usr.php: cannot open archive $zip_name for book $id");
 	book_not_available($id);
 }

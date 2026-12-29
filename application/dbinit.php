@@ -25,7 +25,7 @@ $dsn = match($dbtype) {
 */
 $dsn = "pgsql:host=".$dbhost.";dbname=".$dbname.";options='--client_encoding=UTF8'";
 
-// __DIR__ rather than ROOT_PATH: the CLI tools (merge_local_books.php,
+// __DIR__ rather than ROOT_PATH: the CLI tools (library_op.php,
 // update_zip_list.php, sanitize_annotations.php) include this file directly,
 // without init.php having run.
 require_once __DIR__ . '/LazyPDO.php';

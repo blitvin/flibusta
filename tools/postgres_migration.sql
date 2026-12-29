@@ -126,7 +126,7 @@ ALTER TABLE IF EXISTS public.user_settings ADD COLUMN IF NOT EXISTS book_view_mo
 -- Migration: locally added books (addbook module)
 -- local_* tables are the durable source of truth for books added by the admin;
 -- the lib* tables are TRUNCATEd+reloaded on every dump import, after which
--- tools/merge_local_books.php replays local_* rows back into them.
+-- tools/library_op.php replays local_* rows back into them.
 -- Ids come from sequences starting at 10000000 so they can never collide with
 -- Flibusta dump ids (~900k as of 2026).
 -- ============================================================================
@@ -226,3 +226,44 @@ UPDATE public.book_zip SET filename = '/libraries/local/' || substr(filename, le
     WHERE filename ~ '^/cache/local/f\.(fb2\.|usr-)[0-9]{8,}-[0-9]+\.zip$';
 UPDATE public.book_zip SET filename = '/libraries/local/daily/' || substr(filename, length('/cache/local/') + 1)
     WHERE filename LIKE '/cache/local/%';
+
+-- ============================================================================
+-- Migration: library registry
+-- ============================================================================
+
+-- The registry of libraries. A book id alone identifies its library, so the id
+-- ranges must never overlap - the exclusion constraint enforces it. Ids stay
+-- within INT because user_settings.last_book is one. Code: application/library/.
+CREATE TABLE IF NOT EXISTS public.libraries (
+    id         SERIAL PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL,
+    type       VARCHAR(30) NOT NULL,
+    dir        VARCHAR(60) NOT NULL UNIQUE,
+    start_id   BIGINT NOT NULL,
+    end_id     BIGINT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT libraries_range_check CHECK (start_id >= 0 AND start_id <= end_id AND end_id <= 2147483647),
+    CONSTRAINT libraries_no_overlap EXCLUDE USING gist (int8range(start_id, end_id, '[]') WITH &&)
+);
+
+-- Local books that Flibusta also has but that were not removed automatically;
+-- refilled by every duplicate computation. kind: 'md5' or 'title+author'.
+CREATE TABLE IF NOT EXISTS public.library_duplicates (
+    bookid      BIGINT PRIMARY KEY REFERENCES public.local_books(bookid) ON DELETE CASCADE,
+    dump_bookid BIGINT NOT NULL,
+    kind        VARCHAR(20) NOT NULL,
+    found_at    TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- The two built-in libraries: always present, exactly one of each.
+INSERT INTO public.libraries (name, type, dir, start_id, end_id) VALUES
+    ('Флибуста', 'flibusta', 'flibusta', 0, 9999999)
+    ON CONFLICT DO NOTHING;
+INSERT INTO public.libraries (name, type, dir, start_id, end_id, updated_at)
+    SELECT 'Локальная библиотека', 'local', 'local', 10000000, 14999999,
+           (SELECT MAX(added_at) FROM public.local_books)
+    ON CONFLICT DO NOTHING;
+
+-- Local book ids must stay inside the range of the local library.
+ALTER SEQUENCE public.local_book_id_seq MAXVALUE 14999999;
