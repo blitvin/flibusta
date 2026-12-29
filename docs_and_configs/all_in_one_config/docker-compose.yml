@@ -30,10 +30,22 @@ services:
         environment:
             - POSTGRES_USER=flibusta
             # H1: load DB password from a secret file, not inline plaintext.
-            - POSTGRES_PASSWORD_FILE=/run/secrets/POSTGRES_PWD
+            # The only DB user here is flibusta, the one the library logs in as,
+            # so both containers must read the same secret. Postgres uses it only
+            # when it creates the database.
+            - POSTGRES_PASSWORD_FILE=/run/secrets/FLIBUSTA_PWD
             - POSTGRES_DB=flibusta
         secrets:
-            - POSTGRES_PWD
+            - FLIBUSTA_PWD
+        # The first start creates the schema, which takes a while; php-fpm waits
+        # for it. Checked over TCP on purpose: during initialization Postgres
+        # answers on its local socket only.
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'flibusta', '-d', 'flibusta']
+            interval: 5s
+            timeout: 5s
+            retries: 12
+            start_period: 120s
         # M6: DB reachable over the compose network by service name.
         # Do NOT publish to the host unless you need external DB access.
         # If you do, bind to localhost only:
@@ -76,7 +88,10 @@ services:
             dockerfile: phpdocker/php-fpm/Dockerfile
         working_dir: /application
         depends_on:
-            - redis
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_started
         volumes:
             # Books: one volume for /libraries (added books in local/), and the
             # Flibusta archives mounted read-only inside it.
@@ -92,6 +107,10 @@ services:
             - FLIBUSTA_DBNAME=flibusta
             - FLIBUSTA_DBTYPE=postgres
             - FLIBUSTA_DBPASSWORD_FILE=/run/secrets/FLIBUSTA_PWD
+            # The entrypoint uses the admin account only if the normal log-in
+            # fails. Here the admin is the same flibusta user (no "postgres" role).
+            - POSTGRES_ADMIN_USER=flibusta
+            - POSTGRES_ADMIN_DBPASSWORD_FILE=/run/secrets/FLIBUSTA_PWD
             - FLIBUSTA_APP_ADMIN=flibustadmin
             - FLIBUSTA_APP_ADMIN_PASSWORD_FILE=/run/secrets/FLIBUSTA_APP_ADMIN_PWD
             # No quotes: compose passes the value through verbatim, and quotes
@@ -133,8 +152,6 @@ volumes:
     # /public_mountpoint) and read by the web server.
     flibusta_public_files:
 secrets:
-    POSTGRES_PWD:
-        file: ./secrets/postgres_admin_pwd.txt
     FLIBUSTA_PWD:
         file: ./secrets/flibusta_pwd.txt
     FLIBUSTA_APP_ADMIN_PWD:

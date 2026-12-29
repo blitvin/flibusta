@@ -1427,7 +1427,7 @@ ALTER TABLE public.users OWNER TO flibusta;
 CREATE TABLE public.php_sessions (
     id            VARCHAR(128) NOT NULL PRIMARY KEY,
     data          BYTEA NOT NULL,       -- The serialized session data
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     username VARCHAR(50),
     ip_address INET,
     user_agent TEXT,
@@ -1455,7 +1455,7 @@ CREATE TABLE public.user_tokens (
     id SERIAL PRIMARY KEY,
     selector CHAR(12) UNIQUE NOT NULL,
     token_hash CHAR(64) NOT NULL,
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     expires_at TIMESTAMP NOT NULL
 );
 
@@ -1464,14 +1464,14 @@ ALTER TABLE public.user_tokens OWNER TO flibusta;
 CREATE INDEX idx_token_selector ON public.user_tokens(selector);
 
 CREATE TABLE public.user_settings (
-    user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
     login_redirect VARCHAR(20) NOT NULL DEFAULT 'default'
 );
 
 ALTER TABLE public.user_settings OWNER TO flibusta;
 
 CREATE TABLE public.epub_progress (
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     bookid BIGINT NOT NULL,
     cfi TEXT NOT NULL,
     PRIMARY KEY (user_id, bookid)
@@ -1480,7 +1480,7 @@ CREATE TABLE public.epub_progress (
 ALTER TABLE public.epub_progress OWNER TO flibusta;
 
 CREATE TABLE public.djvu_progress (
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     bookid BIGINT NOT NULL,
     page INT NOT NULL DEFAULT 1,
     PRIMARY KEY (user_id, bookid)

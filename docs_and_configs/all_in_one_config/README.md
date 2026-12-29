@@ -94,8 +94,7 @@ docker compose -f docs_and_configs/all_in_one_config/docker-compose.yml \
 | `./FlibustaSQL` | сюда скачиваются дампы БД |
 | `./workspace` | рабочие файлы: журналы, блокировки, статус команд, индекс архивов — `/workspace` |
 | `./cache` | только кэш: распакованные книги, PDF, обложки — `/cache`, можно очищать |
-| `./secrets/postgres_admin_pwd.txt` | пароль администратора Postgres |
-| `./secrets/flibusta_pwd.txt` | пароль пользователя БД `flibusta` |
+| `./secrets/flibusta_pwd.txt` | пароль пользователя БД `flibusta` (он же администратор Postgres в этой конфигурации) |
 | `./secrets/flibusta_app_admin_pwd.txt` | пароль администратора библиотеки |
 
 Дальше — `http://localhost:27100/`, вход администратором из

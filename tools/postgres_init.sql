@@ -1473,7 +1473,7 @@ ALTER TABLE public.users OWNER TO :FLIBUSTA_DBUSER;
 CREATE TABLE public.php_sessions (
     id            VARCHAR(128) NOT NULL PRIMARY KEY,
     data          BYTEA NOT NULL,       -- The serialized session data
-    user_id INT REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT REFERENCES public.users(id) ON DELETE CASCADE,
     username VARCHAR(50),
     ip_address INET,
     user_agent TEXT,
@@ -1505,7 +1505,7 @@ CREATE TABLE public.user_tokens (
     id SERIAL PRIMARY KEY,
     selector CHAR(12) UNIQUE NOT NULL,
     token_hash CHAR(64) NOT NULL,
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     expires_at TIMESTAMP NOT NULL
 );
 
@@ -1514,7 +1514,7 @@ ALTER TABLE public.user_tokens OWNER TO :FLIBUSTA_DBUSER;
 CREATE INDEX idx_token_selector ON public.user_tokens(selector);
 
 CREATE TABLE public.user_settings (
-    user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
     login_redirect VARCHAR(20) NOT NULL DEFAULT 'default',
     author_default_tab VARCHAR(10) NOT NULL DEFAULT 'alpha',
     book_view_mode VARCHAR(15) NOT NULL DEFAULT 'contentonly',
@@ -1533,7 +1533,7 @@ ALTER TABLE public.user_settings OWNER TO :FLIBUSTA_DBUSER;
 --
 
 CREATE TABLE public.user_excluded_genres (
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     genreid BIGINT NOT NULL,
     PRIMARY KEY (user_id, genreid)
 );
@@ -1541,7 +1541,7 @@ CREATE TABLE public.user_excluded_genres (
 ALTER TABLE public.user_excluded_genres OWNER TO :FLIBUSTA_DBUSER;
 
 CREATE TABLE public.epub_progress (
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     bookid BIGINT NOT NULL,
     cfi TEXT NOT NULL,
     PRIMARY KEY (user_id, bookid)
@@ -1555,7 +1555,7 @@ ALTER TABLE public.epub_progress OWNER TO :FLIBUSTA_DBUSER;
 -- whole pages and both save through public/save_djvu_position.php.
 --
 CREATE TABLE public.djvu_progress (
-    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
     bookid BIGINT NOT NULL,
     page INT NOT NULL DEFAULT 1,
     PRIMARY KEY (user_id, bookid)
@@ -1665,11 +1665,11 @@ INSERT INTO public.libraries (name, type, dir, start_id, end_id, updated_at)
     ON CONFLICT DO NOTHING;
 
 CREATE INDEX idx_libavtorname_trgm ON public.libavtorname
-    USING gin ((lastname || ' ' || firstname || ' ' || middlename || ' ' || nickname) gin_trgm_ops);
+    USING gin ((lastname || ' ' || firstname || ' ' || middlename || ' ' || nickname) public.gin_trgm_ops);
 
 CREATE INDEX idx_libbook_title_trgm ON public.libbook
-    USING gin (title gin_trgm_ops);
+    USING gin (title public.gin_trgm_ops);
 
 -- Keyword filter on the book list (book card keyword badges, ?kw=): ILIKE '%word%'.
 CREATE INDEX idx_libbook_keywords_trgm ON public.libbook
-    USING gin (keywords gin_trgm_ops);
+    USING gin (keywords public.gin_trgm_ops);
