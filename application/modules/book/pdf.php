@@ -92,19 +92,34 @@ loadingTask.promise.then(function(pdf) {
     restoreIndicator.error('Не удалось открыть книгу');
 });
 
-function renderPage(pageNum) {
+// The page is drawn at the exact number of device pixels it takes on the screen:
+// a canvas of any other size is rescaled by the browser, which blurs the text.
+// Above MAX_CANVAS_PIXELS some browsers (iOS) leave the canvas blank.
+var MAX_CANVAS_PIXELS = 16777216;
+var drawnWidth = 0;
+
+function targetWidth() {
+    return Math.round((canvas.getBoundingClientRect().width || 800) * (window.devicePixelRatio || 1));
+}
+
+function renderPage(pageNum, keepScroll) {
     document.getElementById('pageNum').textContent = pageNum;
     document.getElementById('prev').disabled = (pageNum <= 1);
     document.getElementById('next').disabled = (pageNum >= numPages);
 
     thePDF.getPage(pageNum).then(function(page) {
-        var viewport = page.getViewport({scale: 1.5});
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
+        if (pageNum !== currentPage) return; // turned further while this one loaded
         if (renderTask) {
             renderTask.cancel();
             renderTask = null;
         }
+        drawnWidth = targetWidth();
+        var base = page.getViewport({scale: 1});
+        var scale = Math.min(drawnWidth / base.width,
+            Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height)));
+        var viewport = page.getViewport({scale: scale});
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
         renderTask = page.render({canvasContext: ctx, viewport: viewport});
         renderTask.promise.then(function() {
             if (firstRender) {
@@ -115,13 +130,22 @@ function renderPage(pageNum) {
                 thePDF.getPage(pageNum + 1);
             }
         }).catch(function() {});
-        window.scrollTo(0, 0);
+        if (!keepScroll) window.scrollTo(0, 0);
     }).catch(function() {
         if (firstRender) {
             restoreIndicator.error('Не удалось показать страницу ' + pageNum);
         }
     });
 }
+
+// Window resize and browser zoom change the size in device pixels: draw again.
+var resizeTimer = null;
+window.addEventListener('resize', function() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function() {
+        if (thePDF && drawnWidth && targetWidth() !== drawnWidth) renderPage(currentPage, true);
+    }, 200);
+});
 
 function gotoPage() {
     var input = document.getElementById('gotoInput');
