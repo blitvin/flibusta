@@ -139,8 +139,8 @@ All page requests are rewritten by the web server to `application/public/index.p
   `libraries` admin pages offer. New types are registered in `library_types()`.
   Two built-in singletons, seeded by the migration, never created or deleted:
   `flibusta` (0–9999999) and `local` (10000000–14999999). Authors unknown to
-  Flibusta get ids from `LOCAL_ID_BASE` (10000000) up in one id space shared by all
-  additional libraries.
+  Flibusta (and series and genres) get ids from `LOCAL_ID_BASE` (10000000) up in
+  one id space shared by all additional libraries.
 - **Local library** (`LocalLibrary`, books added through `addbook`): stored durably
   in the `local_*` tables and copied into the `lib*` tables, so books are live
   immediately. The book file is packaged as a one-book zip
@@ -148,6 +148,23 @@ All page requests are rewritten by the web server to `application/public/index.p
   `<id>.<ext>`) so the normal archive lookup handles it. After each dump import
   (which TRUNCATEs the `lib*` tables) `tools/library_op.php replay` copies the
   rows back - before `cleanup_db.sql`, or genres only local books use would be lost.
+- **INPX libraries** (`InpxLibrary`, the only creatable type): zip archives described
+  by an INPX file, from a directory under `/libraries` or a torrent. Two steps, both
+  through `tools/library_op.sh`: `analyse` turns `job.json` (written by the form) into
+  `plan.json` in `/workspace/libraries/<id>/`, `import` carries it out
+  (`InpxImport`, set-based on temp tables, `InpxReader` parses). Durable rows are in
+  `inpx_*` and `library_archives` and are copied into `lib*`, also by `replay`.
+  - These archives are **not** in the archive index and never touched by the rescan:
+    ids do not follow archives. `book_meta()` carries archive and entry, and
+    `book_zip_filename()` falls back to it for ids from `LOCAL_ID_BASE`.
+  - `libbook.md5` holds the text `inpx:<bookid>`, since it is unique and INPX has none.
+  - `library_archives.owned` = we downloaded it. Only such files may ever be deleted.
+  - `tools/torrent.py` (libtorrent) does everything BitTorrent. Archives are fetched by
+    `tools/library_download.php`, which has its own lock per library, may run for days
+    and is resumed by the entrypoint. A single book is fetched by
+    `tools/library_fetch.php` into `/cache/books`; the request waits 5 s, then
+    `book_fetch_notice()` / `book_fetch_exit()` tell the reader to come back
+    (503 + `Retry-After` on the download endpoints).
 - **Duplicates.** `tools/library_op.php dedup` runs after every import and archive
   rescan (it needs a current archive index) and from the library page. A local book
   with the same md5 as a Flibusta book is deleted, its favorites and reading
@@ -169,7 +186,8 @@ the shell scripts) — keep the two in sync, never hardcode a path. Three trees:
   ones `update_zip_list.php` deletes once superseded); `local/attached/`
   (`ATTACHED_PATH`, `lib.a/lib.b.attached.zip`, author photo and cover sources)
 - `/workspace` — operational state, never evicted: `status` (`ADMINOPSTATUSFILE`),
-  `zip_index.php`, `tmp/`, `locks/` (`ADMINOPLOCKFILE`, `DBUPDATE_LOCK`, per-book
+  `zip_index.php`, `libraries/<id>/` (torrents, plan and download state of an INPX
+  library), `tmp/`, `locks/` (`ADMINOPLOCKFILE`, `DBUPDATE_LOCK`, per-book
   locks), `log/`, `login_attempts/` (fail2ban), `timestamps/`, `clearlists/`,
   `etag/`, `compat_mode`, `.layout_version`
 - `/cache` — **only rebuildable items**, evicted by size: `books/`
@@ -287,5 +305,7 @@ line per request — the way to check that a hot path really is DB-free.
 - `FLIBUSTA_CACHE_MIN_AGE_DAYS` — a cache item used within this many days is never
   evicted (default 30, min 2; `FLIBUSTA_PDF_CACHE_DAYS` is the deprecated fallback)
 - `FLIBUSTA_CACHE_SWEEP_INTERVAL` — minimum seconds between sweeps (default 600)
+- `FLIBUSTA_LIBRARY_RANGE` — book id range the form for a new INPX library suggests
+  (default 5000000)
 - `FLIBUSTA_DEBUG_DB` — `true` logs per-request DB connection/statement counts
 - `FLIBUSTA_APP_ROOT`, `TZ` — bootstrap / timezone

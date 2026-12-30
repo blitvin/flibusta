@@ -89,7 +89,7 @@ docker compose -f docs_and_configs/all_in_one_config/docker-compose.yml \
 
 | Путь | Что это |
 |---|---|
-| `./libraries` | том `/libraries`; в `local/` — книги, добавленные локально, ежедневные обновления (`local/daily/`), источники обложек (`local/attached/`) |
+| `./libraries` | том `/libraries`; в `local/` — книги, добавленные локально, ежедневные обновления (`local/daily/`), источники обложек (`local/attached/`); рядом с `local/` — каталоги [библиотек INPX](../external_services_config/README.md#библиотеки-inpx) |
 | `./Flibusta.Net` | zip-архивы Флибусты, монтируются внутрь `/libraries` как `/libraries/flibusta`, только для чтения |
 | `./FlibustaSQL` | сюда скачиваются дампы БД |
 | `./workspace` | рабочие файлы: журналы, блокировки, статус команд, индекс архивов — `/workspace` |
