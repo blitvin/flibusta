@@ -28,9 +28,13 @@ import signal
 import sys
 import tempfile
 import time
+import warnings
 import zipfile
 
 import libtorrent as lt
+
+# Everything on stderr is shown to the administrator.
+warnings.simplefilter('ignore', DeprecationWarning)
 
 METADATA_TIMEOUT = 600    # seconds to get the description of a magnet link
 STALL_TIMEOUT = 300       # a book or INPX without any progress for this long fails
