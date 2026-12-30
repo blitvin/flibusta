@@ -68,6 +68,29 @@ $progress_formats = ['fb2', 'txt', 'html', 'htm', 'mobi', 'docx', 'rtf', 'doc'];
 // download instead, which beats the empty reader box that used to appear.
 $viewer_formats = ['epub', 'pdf', 'mobi', 'djvu', 'djv', 'rtf', 'docx', 'cbr', 'cbz'];
 
+// A book of a torrent library that has not been downloaded: fetch it first, there is
+// nothing to frame or to draw until then. The description page does not start that.
+if ($_bid >= LOCAL_ID_BASE && (in_array($ext, $framed_formats, true) || in_array($ext, $viewer_formats, true))
+    && !is_file(BOOK_CACHE_PATH . "$_bid.$ext") && book_zip_filename($dbh, $_bid, $ext === 'fb2' ? 0 : 1) === ''
+    && library_for_book($dbh, $_bid)?->supports(Library::OP_FETCH)) {
+    if ($view_mode === 'withannotation') {
+        echo "<div class='text-center my-3'><a class='btn btn-primary' href='$webroot/book/view/$_bid/contentonly'>Скачать из торрента и читать</a></div>";
+        return;
+    }
+    if (fetchMissingBook($_bid, $ext) === null) {
+        $_notice = book_fetch_notice($_bid);
+        if ($_notice !== null) {
+            echo "<div class='alert alert-" . ($_notice['pending'] ? 'info' : 'warning') . " text-center' role='status'>"
+                . ($_notice['pending'] ? "<span class='spinner-border spinner-border-sm me-2' aria-hidden='true'></span>" : '')
+                . $_notice['html'] . "</div>";
+            if ($_notice['pending']) {
+                echo "<script>setTimeout(function () { location.reload(); }, 3000);</script>";
+            }
+            return;
+        }
+    }
+}
+
 if (in_array($ext, $progress_formats, true)) {
     include('position.php');
 }

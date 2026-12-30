@@ -128,6 +128,7 @@ if ($final_format === '') {
 			readfile($localPath);
 			exit;
 		}
+		book_fetch_exit($id);
 		echo "NO ZIP";
 		exit;
 	}
@@ -159,6 +160,7 @@ if ($final_format === '') {
 		readfile($localPath);
 		exit;
 	}
+	book_fetch_exit($id);
 	http_response_code(404);
 	echo "Book file not found in archive";
 	exit;
@@ -199,6 +201,7 @@ $downloadName = $downloadBaseName . $ext;
 if ($final_format === 'zip') {
 	$localFb2 = ensure_local_fb2($id, BOOK_CACHE_PATH . $id . '.fb2', $dbh, $fname, $innerZipName);
 	if ($localFb2 === null || !file_exists($localFb2)) {
+		book_fetch_exit($id);
 		http_response_code(404);
 		echo "Book file not found";
 		exit;
@@ -222,6 +225,7 @@ if ($final_format === 'zip') {
 
 $localFb2 = ensure_local_fb2($id, BOOK_CACHE_PATH . $id . '.fb2', $dbh, $fname, $innerZipName);
 if ($localFb2 === null || !file_exists($localFb2)) {
+	book_fetch_exit($id);
 	http_response_code(404);
 	echo "Book file not found";
 	exit;

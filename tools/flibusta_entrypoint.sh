@@ -104,6 +104,14 @@ chown -R www-data:www-data /sql/*
 # "/." so that the compatibility-mode symlinks are followed.
 chown -R www-data:www-data /cache/. /workspace/. /libraries/local/.
 
+# INPX libraries create their directories next to local/. Only /libraries itself: what
+# is mounted or copied below it belongs to its owner.
+if ! su -s /bin/sh www-data -c 'test -w /libraries'; then
+    chown www-data:www-data /libraries || echo "WARNING: /libraries is not writable, new libraries can use existing directories only"
+fi
+# Archive downloads that the restart interrupted.
+su -s /bin/sh www-data -c 'php /tools/library_download.php resume >> /workspace/log/library_download.log 2>&1'
+
 # Count the cache and evict if it is over FLIBUSTA_CACHE_MAX_SIZE, in the
 # background: with a large cache the scan takes a while.
 if [ -n "$FLIBUSTA_CACHE_MAX_SIZE" ] && [ "$FLIBUSTA_CACHE_MAX_SIZE" != "0" ]; then

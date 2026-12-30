@@ -32,7 +32,7 @@ $dbFilename = ($book->filename !== null && $book->filename !== '') ? $book->file
 
 // If libfilename says the stored file is already a zip wrapper, skip the direct lookup.
 // Otherwise use the libfilename name directly, falling back to {id}.{ext} if absent.
-if ($dbFilename !== null && strtolower(pathinfo($dbFilename, PATHINFO_EXTENSION)) === 'zip') {
+if ($dbFilename !== null && $ext !== 'zip' && strtolower(pathinfo($dbFilename, PATHINFO_EXTENSION)) === 'zip') {
 	$fname        = null;            // no direct entry to look for
 	$innerZipName = $dbFilename;     // e.g. 709533.pdf.zip
 } elseif ($dbFilename !== null) {
@@ -132,6 +132,7 @@ function send_file_ranged(string $path, string $name): never {
  * indistinguishable from a successful download as far as the browser is concerned.
  */
 function book_not_available(int $id): never {
+	book_fetch_exit($id);
 	http_response_code(404);
 	header('Content-Type: text/html; charset=UTF-8');
 	echo "<!doctype html><meta charset='utf-8'><title>Книга недоступна</title>";
@@ -164,8 +165,9 @@ if ($zip->open($zip_name) !== true) {
 }
 
 // 3. File directly in outer zip — serve as normal.
-// Skip if fname is null or is itself a zip (libfilename already pointed at an inner zip).
-if ($fname !== null && strtolower(pathinfo($fname, PATHINFO_EXTENSION)) !== 'zip' && $zip->locateName($fname) !== false) {
+// Skip if fname is null or is itself a zip (libfilename already pointed at an inner zip) -
+// unless the zip is the book, as with one whose real format is unknown.
+if ($fname !== null && ($ext === 'zip' || strtolower(pathinfo($fname, PATHINFO_EXTENSION)) !== 'zip') && $zip->locateName($fname) !== false) {
 	// A PDF is extracted once so the reader can fetch it in ranges (see
 	// pdf_plain_file()); if that fails it is streamed from the zip like the rest.
 	if ($ext === 'pdf') {
@@ -199,5 +201,6 @@ if ($localPath !== null) {
 	send_file_ranged($localPath, $downloadName);
 }
 
+book_fetch_exit($id);
 http_response_code(404);
 echo "Book file not found in archive";

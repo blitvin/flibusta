@@ -11,6 +11,7 @@ require_once __DIR__ . '/../paths.php';
 require_once __DIR__ . '/Library.php';
 require_once __DIR__ . '/FlibustaLibrary.php';
 require_once __DIR__ . '/LocalLibrary.php';
+require_once __DIR__ . '/InpxLibrary.php';
 
 // Flibusta owns the ids below this. Every other library has its book range above
 // it, and authors that do not exist in Flibusta get ids from here up as well (one
@@ -25,6 +26,7 @@ function library_types(): array
 	return [
 		'flibusta' => FlibustaLibrary::class,
 		'local'    => LocalLibrary::class,
+		'inpx'     => InpxLibrary::class,
 	];
 }
 

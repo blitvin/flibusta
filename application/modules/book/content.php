@@ -429,13 +429,13 @@ function fb2_emit_link(DOMElement $n, array $ctx): void {
 	echo '</a>';
 }
 
-function book_content_txt(int $bid, ?ZipArchive $zip): string {
+function book_content_txt(int $bid, ?ZipArchive $zip, ?string $dbFilename): string {
 	$localTxt = BOOK_CACHE_PATH . $bid . '.txt';
 	if (file_exists($localTxt)) {
 		diskcache_used($localTxt);
 		$content = file_get_contents($localTxt);
 	} elseif ($zip !== null) {
-		$content = $zip->getFromName("$bid.txt");
+		$content = book_content_entry($zip, "$bid.txt", $dbFilename);
 	} else {
 		$content = false;
 	}
@@ -465,7 +465,7 @@ function book_content_txt(int $bid, ?ZipArchive $zip): string {
  * unmaintained since 2005 and does fail on some files, hence the fallback notice -
  * the download button on the page above still gives the reader the original.
  */
-function book_content_doc(int $bid, ?ZipArchive $zip): string {
+function book_content_doc(int $bid, ?ZipArchive $zip, ?string $dbFilename): string {
 	$localDoc = BOOK_CACHE_PATH . $bid . '.doc';
 	$tmpDoc   = null;
 	if (file_exists($localDoc)) {
@@ -474,7 +474,7 @@ function book_content_doc(int $bid, ?ZipArchive $zip): string {
 		if ($zip === null) {
 			return '<b>Не удается прочесть файл в ZIP архиве</b>';
 		}
-		$data = $zip->getFromName("$bid.doc");
+		$data = book_content_entry($zip, "$bid.doc", $dbFilename);
 		if ($data === false) {
 			return '<b>Не удается прочесть файл в ZIP архиве</b>';
 		}
@@ -504,13 +504,19 @@ function book_content_doc(int $bid, ?ZipArchive $zip): string {
 		'<div class="divider div-transparent div-dot"></div>', nl2p($text)) . '</section>';
 }
 
-function book_content_html(int $bid, ?ZipArchive $zip, string $ext): string {
+/** An archive names the entry after the book id or after the original file. */
+function book_content_entry(ZipArchive $zip, string $name, ?string $dbFilename): string|false {
+	$data = $zip->getFromName($name);
+	return $data === false && $dbFilename !== null ? $zip->getFromName($dbFilename) : $data;
+}
+
+function book_content_html(int $bid, ?ZipArchive $zip, string $ext, ?string $dbFilename): string {
 	$localHtml = BOOK_CACHE_PATH . $bid . '.' . $ext;
 	if (file_exists($localHtml)) {
 		diskcache_used($localHtml);
 		$content = file_get_contents($localHtml);
 	} elseif ($zip !== null) {
-		$content = $zip->getFromName("$bid.$ext");
+		$content = book_content_entry($zip, "$bid.$ext", $dbFilename);
 	} else {
 		$content = false;
 	}
@@ -547,20 +553,20 @@ if (!isset($book->bookid)) {
 } else {
 	$src = book_open_source($dbh, $bid, $ext);
 	if ($src === null) {
-		$body = '<b>Не удалось открыть книгу № ' . $bid . ', вероятно zip файл с книгой отсутствует</b>';
+		$body = book_fetch_notice($bid)['html'] ?? '<b>Не удалось открыть книгу № ' . $bid . ', вероятно zip файл с книгой отсутствует</b>';
 	} elseif ($src['status'] !== 'ok') {
 		$body = '<b>Не удалось открыть архив с книгой</b>';
 	} else {
 		switch ($ext) {
 			case 'txt':
-				$body = book_content_txt($bid, $src['zip']);
+				$body = book_content_txt($bid, $src['zip'], $src['dbFilename']);
 				break;
 			case 'html':
 			case 'htm':
-				$body = book_content_html($bid, $src['zip'], $ext);
+				$body = book_content_html($bid, $src['zip'], $ext, $src['dbFilename']);
 				break;
 			case 'doc':
-				$body = book_content_doc($bid, $src['zip']);
+				$body = book_content_doc($bid, $src['zip'], $src['dbFilename']);
 				break;
 			default:
 				$body = '<b>Формат ' . htmlspecialchars($ext, ENT_QUOTES, 'UTF-8') . ' здесь не отображается</b>';

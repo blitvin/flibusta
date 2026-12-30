@@ -216,24 +216,28 @@ function extractEpubCoverFromZip($zipPath, $epubName, $id) {
 
 		fclose($src);
 		fclose($dest);
-		include('/application/epub.php');
-		$d = new EPub(TMP_PATH . "$id.tmp");
-		$im = $d->Cover();
-
+		$ok = extractEpubCoverFromFile(TMP_PATH . "$id.tmp", $id);
 		unlink(TMP_PATH . "$id.tmp");
-		if ($im['found'] != '') {
-			$cover = $im['data'];
-		} else {
-			return false;
-		}
-		file_put_contents(COVERS_PATH . "$id.jpg", $cover);
-		$thm = resizeCover($cover, 300, 400);
-		imagejpeg($thm, COVERS_PATH . "$id-small.jpg", 75);
-		$thm = null;
-		return true;
+		return $ok;
 	}finally {
 		$zip->close();
 	}
+}
+
+function extractEpubCoverFromFile($path, $id) {
+	include_once('/application/epub.php');
+	$d = new EPub($path);
+	$im = $d->Cover();
+	if ($im['found'] != '') {
+		$cover = $im['data'];
+	} else {
+		return false;
+	}
+	file_put_contents(COVERS_PATH . "$id.jpg", $cover);
+	$thm = resizeCover($cover, 300, 400);
+	imagejpeg($thm, COVERS_PATH . "$id-small.jpg", 75);
+	$thm = null;
+	return true;
 }
 
 $small = isset($_GET['small']);
@@ -372,13 +376,18 @@ if ($type == 'fb2') {
 	}
 } elseif ($type == 'epub') {
 	$zip_name = book_zip_filename($dbh, (int)$id, $u);
-	if ($zip_name === '') {
+	$localEpub = BOOK_CACHE_PATH . $id . '.epub';
+	if ($zip_name === '' && !file_exists($localEpub)) {
 		error_log("extract_cover: epub $id: no book_zip entry");
 		cover_placeholder($id);
 	}
 	$filename = $metaFilename ?? trim("$id.epub");
 	try {
-		extractEpubCoverFromZip($zip_name, $filename, $id);
+		if (file_exists($localEpub)) {
+			extractEpubCoverFromFile($localEpub, $id);
+		} else {
+			extractEpubCoverFromZip($zip_name, $filename, $id);
+		}
 	} catch (Exception $e) {
 		error_log("extract_cover: epub $id: " . $e->getMessage());
 	}

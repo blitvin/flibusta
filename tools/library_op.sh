@@ -1,6 +1,9 @@
 #!/bin/sh
 # Runs a library operation started from the admin pages:
 #   library_op.sh dedup <library id>
+#   library_op.sh analyse <library id>
+#   library_op.sh import <library id> <INPX file of the plan>
+#   library_op.sh drop <library id>
 . /tools/paths.sh
 
 exec 199> "$ADMINOPLOCKFILE"
@@ -16,7 +19,9 @@ if ! flock -s -w 30 200; then
   exit 1
 fi
 
-php /tools/library_op.php "$1" "$2"
+# Without our locks: an import starts the download of archives, which outlives us and
+# would keep them.
+php /tools/library_op.php "$@" 199>&- 200>&-
 echo "Операция завершена"
 
 exec 200>&-

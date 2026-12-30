@@ -38,7 +38,7 @@ WORKDIR "/application"
 # would silently live in it and be lost with it, and tools/migrate_layout.sh
 # could no longer tell "not mounted" (old layout -> compatibility mode) apart.
 
-RUN apk --no-cache add postgresql-client python3 coreutils flock tzdata brotli rsync aria2 unzip gcompat libarchive-tools antiword
+RUN apk --no-cache add postgresql-client python3 coreutils flock tzdata brotli rsync aria2 py3-libtorrent-rasterbar unzip gcompat libarchive-tools antiword
 
 
 COPY application/public /public_files

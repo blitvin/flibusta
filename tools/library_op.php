@@ -3,11 +3,17 @@
  * Library operations for the shell scripts.
  *
  *     php /tools/library_op.php replay|dedup [library id]
+ *     php /tools/library_op.php analyse <library id>
+ *     php /tools/library_op.php import <library id> <INPX file of the plan>
+ *     php /tools/library_op.php drop <library id>
  *
  *   replay  put the books of additional libraries back into the lib* tables after
  *           a dump import has truncated them; FTS vectors and the archive index are
  *           rebuilt by the later steps of app_import_sql.sh
  *   dedup   re-compute duplicates against Flibusta; needs a current archive index
+ *   analyse look at the sources of an import and prepare its plan (InpxLibrary)
+ *   import  carry the plan out
+ *   drop    delete an INPX library
  *
  * Without an id, runs for every library that has the operation. The caller holds
  * the locks. Prints progress to stdout, which is the admin status page, and a copy
@@ -19,6 +25,7 @@ if (PHP_SAPI !== 'cli') {
 	die("CLI only\n");
 }
 error_reporting(E_ALL);
+ini_set('memory_limit', '-1');   // an INPX import holds the ids of a whole collection
 
 $appRoot = rtrim(getenv('FLIBUSTA_APP_ROOT') ?: '/application', '/') . '/';
 if (!defined('ROOT_PATH')) {
@@ -30,8 +37,8 @@ require_once $appRoot . 'dbinit.php';
 
 $op = $argv[1] ?? '';
 $libraryId = isset($argv[2]) ? (int)$argv[2] : null;
-if (!in_array($op, ['replay', 'dedup'], true)) {
-	fwrite(STDERR, "usage: php /tools/library_op.php replay|dedup [library id]\n");
+if (!in_array($op, ['replay', 'dedup', 'analyse', 'import', 'drop'], true) || ($libraryId === null && in_array($op, ['analyse', 'import', 'drop'], true))) {
+	fwrite(STDERR, "usage: php /tools/library_op.php replay|dedup [library id] | analyse <library id> | import <library id> <inpx> | drop <library id>\n");
 	exit(2);
 }
 
@@ -60,6 +67,17 @@ try {
 		try {
 			if ($op === 'replay') {
 				$library->replayAfterImport($log);
+			} elseif (in_array($op, ['analyse', 'import', 'drop'], true)) {
+				if (!$library instanceof InpxLibrary) {
+					throw new LibraryUnsupportedException('операция не поддерживается');
+				}
+				if ($op === 'analyse') {
+					$library->analyse($log);
+				} elseif ($op === 'drop') {
+					$library->drop($log);
+				} else {
+					$library->runPlan((string)($argv[3] ?? ''), $log);
+				}
 			} elseif ($library->supports(Library::OP_DEDUP)) {
 				$r = $library->recomputeDuplicates($log);
 				$log("{$library->name}: удалено дубликатов {$r['removed']}, требуют внимания {$r['listed']}, ошибок {$r['failed']}");

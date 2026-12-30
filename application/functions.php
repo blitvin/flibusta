@@ -1494,6 +1494,44 @@ function fetchMissingBook(int $id, string $ext): ?string {
 }
 
 /**
+ * What to tell a reader whose book is being fetched from a torrent, or could not
+ * be: ready-made HTML, and whether asking again soon makes sense. Null when the
+ * book is simply not there. Meant for after fetchMissingBook() returned null.
+ *
+ * @return ?array{html:string, pending:bool}
+ */
+function book_fetch_notice(int $id): ?array {
+	$state = $id >= LOCAL_ID_BASE ? InpxLibrary::fetchState($id) : null;
+	if ($state === null) {
+		return null;
+	}
+	if ($state['error'] === null) {
+		return ['pending' => true, 'html' => '<b>Книга скачивается</b> из торрента. Обычно это занимает меньше минуты; страница обновится сама.'];
+	}
+	return ['pending' => false, 'html' => '<b>Не удалось скачать книгу из торрента.</b> ' . h($state['error'])
+		. '. Повторить можно через минуту.'];
+}
+
+/**
+ * For the download endpoints: answers 503 and exits when the book is on its way or
+ * its download has just failed. A browser asks again by itself, e-reader
+ * applications are told when to with Retry-After.
+ */
+function book_fetch_exit(int $id): void {
+	$notice = book_fetch_notice($id);
+	if ($notice === null) {
+		return;
+	}
+	http_response_code(503);
+	header('Content-Type: text/html; charset=UTF-8');
+	header('Cache-Control: no-store');
+	header('Retry-After: ' . ($notice['pending'] ? 10 : InpxLibrary::FETCH_RETRY));
+	echo "<!doctype html><meta charset='utf-8'><title>Загрузка книги</title>"
+		. ($notice['pending'] ? "<meta http-equiv='refresh' content='3'>" : '') . "<p>{$notice['html']}</p>";
+	exit;
+}
+
+/**
  * Locate a book's file and make it readable.
  *
  * Resolves the outer archive from book_zip, pre-extracts a one-book inner zip
@@ -1664,6 +1702,9 @@ function book_meta($dbh, int $id): ?object {
 		$stmt->bindValue(":id", $id, PDO::PARAM_INT);
 		$stmt->execute();
 		$row = $stmt->fetch(PDO::FETCH_OBJ);
+		if ($row && $id >= LOCAL_ID_BASE) {
+			book_meta_add_file($dbh, $row);
+		}
 		if ($row) {
 			cache_set($key, $row, BOOK_CACHE_TTL);
 		} else {
@@ -1679,15 +1720,39 @@ function book_meta($dbh, int $id): ?object {
 }
 
 /**
+ * Books of an INPX library: which archive entry holds the file is recorded per
+ * book. `filename` becomes the entry, `archive` the path of the archive - '' when
+ * it has not been downloaded.
+ */
+function book_meta_add_file($dbh, object $row): void {
+	$stmt = $dbh->prepare("SELECT f.entry, a.name, a.stored, l.dir FROM inpx_book_files f
+		JOIN library_archives a ON a.id = f.archive_id JOIN libraries l ON l.id = a.library_id
+		WHERE f.bookid = ? ORDER BY a.stored DESC, a.current DESC, a.id DESC LIMIT 1");
+	$stmt->execute([$row->bookid]);
+	$f = $stmt->fetch(PDO::FETCH_OBJ);
+	if ($f) {
+		$row->filename = $f->entry;
+		$row->archive = $f->stored ? LIBRARIES_PATH . $f->dir . '/' . $f->name : '';
+	}
+}
+
+/**
  * The archive holding a book, or '' when none does.
  *
  * Answered from the generated index file (see zipindex.php), which every
  * deployment has, with the book_zip table as the fallback until the first rescan
- * after an upgrade.
+ * after an upgrade. INPX libraries are not in the index: their books come with the
+ * archive in book_meta().
  */
 function book_zip_filename($dbh, int $id, int $usr): string {
 	include_once(__DIR__ . '/zipindex.php');
 	$fromIndex = zip_index_lookup($id, $usr);
+	if (($fromIndex === null || $fromIndex === '') && $id >= LOCAL_ID_BASE) {
+		$archive = book_meta($dbh, $id)->archive ?? null;
+		if ($archive !== null) {
+			return $archive;
+		}
+	}
 	if ($fromIndex !== null) {
 		return book_zip_resolve_path($fromIndex);
 	}
