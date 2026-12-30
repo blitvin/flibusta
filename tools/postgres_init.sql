@@ -1638,17 +1638,19 @@ CREATE TABLE public.libraries (
     end_id     BIGINT NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE,
+    on_the_fly BOOLEAN NOT NULL DEFAULT FALSE,
+    settings   JSONB NOT NULL DEFAULT '{}',   -- choices of the last import
     CONSTRAINT libraries_range_check CHECK (start_id >= 0 AND start_id <= end_id AND end_id <= 2147483647),
     CONSTRAINT libraries_no_overlap EXCLUDE USING gist (int8range(start_id, end_id, '[]') WITH &&)
 );
 
 ALTER TABLE public.libraries OWNER TO :FLIBUSTA_DBUSER;
 
--- Local books that Flibusta also has but that were not removed automatically;
+-- Books of additional libraries that Flibusta also has but that were not removed automatically;
 -- refilled by every duplicate computation. kind: 'md5' or 'title+author'.
 
 CREATE TABLE public.library_duplicates (
-    bookid      BIGINT PRIMARY KEY REFERENCES public.local_books(bookid) ON DELETE CASCADE,
+    bookid      BIGINT PRIMARY KEY,
     dump_bookid BIGINT NOT NULL,
     kind        VARCHAR(20) NOT NULL,
     found_at    TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -1663,6 +1665,101 @@ INSERT INTO public.libraries (name, type, dir, start_id, end_id, updated_at)
     SELECT 'Локальная библиотека', 'local', 'local', 10000000, 14999999,
            (SELECT MAX(added_at) FROM public.local_books)
     ON CONFLICT DO NOTHING;
+
+-- ============================================================================
+-- INPX libraries (application/library/InpxLibrary.php)
+-- The inpx_* tables are the durable records of the imported books; like local_*
+-- they are copied into the lib* tables again after every dump import.
+-- ============================================================================
+
+CREATE TABLE public.library_archives (
+    id         SERIAL PRIMARY KEY,
+    library_id INT NOT NULL REFERENCES public.libraries(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,                    -- path relative to the library directory
+    size       BIGINT NOT NULL DEFAULT 0,
+    infohash   VARCHAR(64),                      -- torrent it can be fetched from, NULL = none
+    file_index INT,                              -- its number in that torrent
+    file_hash  TEXT,                             -- hash of the whole file, if the torrent has one
+    piece_hash TEXT,                             -- fingerprint of the pieces lying inside the file
+    stored     BOOLEAN NOT NULL DEFAULT FALSE,   -- the file is in the library directory
+    owned      BOOLEAN NOT NULL DEFAULT FALSE,   -- downloaded by us, so we may delete it
+    current    BOOLEAN NOT NULL DEFAULT TRUE,    -- part of the latest source
+    UNIQUE (library_id, name)
+);
+
+CREATE TABLE public.inpx_books (
+    bookid     BIGINT PRIMARY KEY,
+    library_id INT NOT NULL REFERENCES public.libraries(id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,                    -- LIBID, or archive/file.ext without one
+    title      VARCHAR(254) NOT NULL,
+    title1     VARCHAR(254) NOT NULL DEFAULT '',
+    lang       CHAR(3) NOT NULL DEFAULT '',
+    filetype   VARCHAR(10) NOT NULL,
+    filesize   BIGINT NOT NULL DEFAULT 0,
+    keywords   VARCHAR(255) NOT NULL DEFAULT '',
+    added_at   TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    rec_hash   CHAR(32) NOT NULL,                -- of the INPX record: tells whether it changed
+    hidden     BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE (library_id, source_key)
+);
+
+-- Where the file of a book is. Several rows when a newer torrent has repacked it.
+CREATE TABLE public.inpx_book_files (
+    bookid     BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    archive_id INT NOT NULL REFERENCES public.library_archives(id) ON DELETE CASCADE,
+    entry      TEXT NOT NULL,
+    PRIMARY KEY (bookid, archive_id)
+);
+CREATE INDEX idx_inpx_book_files_archive ON public.inpx_book_files(archive_id);
+
+CREATE TABLE public.inpx_book_authors (
+    bookid  BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    avtorid BIGINT NOT NULL,
+    pos     SMALLINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (bookid, avtorid)
+);
+CREATE INDEX idx_inpx_book_authors_avtorid ON public.inpx_book_authors(avtorid);
+
+CREATE TABLE public.inpx_book_genres (
+    bookid  BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    genreid BIGINT NOT NULL,
+    PRIMARY KEY (bookid, genreid)
+);
+CREATE INDEX idx_inpx_book_genres_genreid ON public.inpx_book_genres(genreid);
+
+CREATE TABLE public.inpx_book_series (
+    bookid  BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    seqid   BIGINT NOT NULL,
+    seqnumb BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (bookid, seqid)
+);
+CREATE INDEX idx_inpx_book_series_seqid ON public.inpx_book_series(seqid);
+
+-- Series and genres unknown to Flibusta, like local_authors: one id space for all
+-- additional libraries.
+CREATE SEQUENCE public.local_series_id_seq START WITH 10000000;
+CREATE SEQUENCE public.local_genre_id_seq START WITH 10000000;
+CREATE TABLE public.local_series (
+    seqid   BIGINT PRIMARY KEY,
+    seqname VARCHAR(254) NOT NULL
+);
+CREATE TABLE public.local_genres (
+    genreid   BIGINT PRIMARY KEY,
+    genrecode VARCHAR(45) NOT NULL,
+    genredesc VARCHAR(99) NOT NULL,
+    genremeta VARCHAR(45) NOT NULL
+);
+
+ALTER TABLE public.library_archives OWNER TO :FLIBUSTA_DBUSER;
+ALTER TABLE public.inpx_books OWNER TO :FLIBUSTA_DBUSER;
+ALTER TABLE public.inpx_book_files OWNER TO :FLIBUSTA_DBUSER;
+ALTER TABLE public.inpx_book_authors OWNER TO :FLIBUSTA_DBUSER;
+ALTER TABLE public.inpx_book_genres OWNER TO :FLIBUSTA_DBUSER;
+ALTER TABLE public.inpx_book_series OWNER TO :FLIBUSTA_DBUSER;
+ALTER SEQUENCE public.local_series_id_seq OWNER TO :FLIBUSTA_DBUSER;
+ALTER SEQUENCE public.local_genre_id_seq OWNER TO :FLIBUSTA_DBUSER;
+ALTER TABLE public.local_series OWNER TO :FLIBUSTA_DBUSER;
+ALTER TABLE public.local_genres OWNER TO :FLIBUSTA_DBUSER;
 
 CREATE INDEX idx_libavtorname_trgm ON public.libavtorname
     USING gin ((lastname || ' ' || firstname || ' ' || middlename || ' ' || nickname) public.gin_trgm_ops);

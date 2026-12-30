@@ -1,8 +1,4 @@
 <?php
-require_once __DIR__ . '/../cache.php';
-require_once __DIR__ . '/../zipindex.php';
-require_once __DIR__ . '/../diskcache.php';
-
 /**
  * Books added by the administrator (addbook module).
  *
@@ -26,6 +22,12 @@ class LocalLibrary extends Library
 	private function zipPath(int $bookId, string $ext): string
 	{
 		return $this->path() . ($ext === 'fb2' ? 'f.fb2.' : 'f.usr-') . "$bookId-$bookId.zip";
+	}
+
+	public function availableBooks(array $books): array
+	{
+		return array_values(array_filter(array_keys($books),
+			fn(int $id) => is_file($this->zipPath($id, strtolower($books[$id])))));
 	}
 
 	/**
@@ -134,6 +136,7 @@ class LocalLibrary extends Library
 			ON CONFLICT DO NOTHING");
 		$dbh->exec("INSERT INTO libavtor (bookid, avtorid, pos)
 			SELECT l.bookid, l.avtorid, l.pos FROM local_book_authors l WHERE $where ON CONFLICT DO NOTHING");
+		$this->syncGenreSequence();
 		$dbh->exec("INSERT INTO libgenre (bookid, genreid)
 			SELECT l.bookid, l.genreid FROM local_book_genres l WHERE $where ON CONFLICT DO NOTHING");
 	}
@@ -212,7 +215,7 @@ class LocalLibrary extends Library
 
 			$users = $this->releaseUserData($bookId, $remapTo);
 			foreach (['libavtor', 'libgenre', 'libseq', 'libbannotations', 'libfilename', 'libbook_ts',
-					'libbook', 'local_books'] as $table) {   // local_* links cascade
+					'libbook', 'local_books', 'library_duplicates'] as $table) {   // local_* links cascade
 				$dbh->prepare("DELETE FROM $table WHERE bookid = ?")->execute([$bookId]);
 			}
 			$dbh->prepare("DELETE FROM book_zip WHERE start_id = ? AND end_id = ?")->execute([$bookId, $bookId]);
@@ -220,7 +223,8 @@ class LocalLibrary extends Library
 			// Authors that existed only for this book.
 			foreach ($authors as $aid) {
 				$st = $dbh->prepare("DELETE FROM local_authors WHERE avtorid = ?
-					AND NOT EXISTS (SELECT 1 FROM local_book_authors l WHERE l.avtorid = local_authors.avtorid)");
+					AND NOT EXISTS (SELECT 1 FROM local_book_authors l WHERE l.avtorid = local_authors.avtorid)
+					AND NOT EXISTS (SELECT 1 FROM inpx_book_authors i WHERE i.avtorid = local_authors.avtorid)");
 				$st->execute([$aid]);
 				if ($st->rowCount() === 0) {
 					continue;
@@ -238,58 +242,13 @@ class LocalLibrary extends Library
 			throw $e;
 		}
 
-		foreach (array_unique(array_filter($users)) as $uid) {
-			cache_del("user:$uid:fav", "user:$uid:last_book");
-		}
-		foreach ([BOOK_CACHE_PATH . "$bookId.*", BOOK_CACHE_PATH . "comic/$bookId", BOOK_CACHE_PATH . "fb2img/$bookId",
-				PDF_CACHE_PATH . "$bookId.pdf", COVERS_PATH . "$bookId.*", COVERS_PATH . "$bookId-small.jpg"] as $pattern) {
-			foreach (glob($pattern) ?: [] as $path) {
-				diskcache_remove($path);
-			}
-		}
+		$this->forgetBook($bookId, $users);
 		$zip = $this->zipPath($bookId, $ext);
 		if (is_file($zip) && !@unlink($zip)) {
 			error_log("Flibusta: book $bookId is deleted but its archive $zip could not be removed");
 			return false;
 		}
 		return true;
-	}
-
-	/**
-	 * Moves favorites, reading positions and "last book" to another book, or
-	 * deletes them when there is none. Returns the ids of the users affected.
-	 * @return list<int>
-	 */
-	private function releaseUserData(int $from, ?int $to): array
-	{
-		$dbh = $this->dbh;
-		if ($to !== null) {
-			// Rows that would collide with the user's own row for $to stay behind and
-			// are deleted below.
-			foreach (['progress', 'epub_progress', 'djvu_progress'] as $t) {
-				$dbh->prepare("UPDATE $t SET bookid = ? WHERE bookid = ?
-					AND NOT EXISTS (SELECT 1 FROM $t t2 WHERE t2.user_id = $t.user_id AND t2.bookid = ?)")
-					->execute([$to, $from, $to]);
-			}
-		}
-		foreach (['progress', 'epub_progress', 'djvu_progress'] as $t) {
-			$dbh->prepare("DELETE FROM $t WHERE bookid = ?")->execute([$from]);
-		}
-
-		$st = $dbh->prepare("SELECT user_id FROM fav WHERE bookid = ?");
-		$st->execute([$from]);
-		$users = $st->fetchAll(PDO::FETCH_COLUMN);
-		if ($to !== null) {
-			$dbh->prepare("UPDATE fav SET bookid = ? WHERE bookid = ?
-				AND NOT EXISTS (SELECT 1 FROM fav f2 WHERE f2.bookid = ?
-					AND f2.list_uuid IS NOT DISTINCT FROM fav.list_uuid
-					AND f2.user_id IS NOT DISTINCT FROM fav.user_id)")->execute([$to, $from, $to]);
-		}
-		$dbh->prepare("DELETE FROM fav WHERE bookid = ?")->execute([$from]);
-
-		$st = $dbh->prepare("UPDATE user_settings SET last_book = ? WHERE last_book = ? RETURNING user_id");
-		$st->execute([$to, $from]);
-		return array_merge($users, $st->fetchAll(PDO::FETCH_COLUMN));
 	}
 
 	/**
@@ -365,15 +324,5 @@ class LocalLibrary extends Library
 			throw $e;
 		}
 		return ['removed' => $removed, 'listed' => count($listed), 'failed' => $failed];
-	}
-
-	/**
-	 * The runtime resolves archives from the generated index and book descriptions
-	 * from the cache; without this neither would notice the change.
-	 */
-	private function catalogueChanged(): void
-	{
-		zip_index_write_from_db($this->dbh);
-		lib_generation_bump();
 	}
 }

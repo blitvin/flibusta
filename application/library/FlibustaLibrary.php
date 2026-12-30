@@ -59,34 +59,46 @@ class FlibustaLibrary extends Library
 	}
 
 	/**
-	 * Whether the book's file is really in a local archive. The archive index only
-	 * knows id ranges, so this opens the archive and looks for the entry - under
-	 * the names fb2.php and usr.php would try, including a one-book inner zip.
+	 * The archive index only knows id ranges, so the archives are opened and searched
+	 * for the names fb2.php and usr.php would try, including a one-book inner zip.
 	 */
-	public function hasBookFile(int $id, string $ext): bool
+	public function availableBooks(array $books): array
 	{
 		require_once __DIR__ . '/../functions.php';
-		$zipPath = book_zip_filename($this->dbh, $id, $ext === 'fb2' ? 0 : 1);
-		if ($zipPath === '') {
-			return false;
-		}
-		$st = $this->dbh->prepare("SELECT filename FROM libfilename WHERE bookid = ? LIMIT 1");
-		$st->execute([$id]);
-		$dbName = (string)$st->fetchColumn();
-
-		$zip = new ZipArchive();
-		if ($zip->open($zipPath) !== true) {
-			return false;
-		}
-		$found = false;
-		foreach (["$id.$ext", $dbName] as $name) {
-			if ($name !== '' && ($zip->locateName($name) !== false || $zip->locateName("$name.zip") !== false)) {
-				$found = true;
-				break;
+		$byArchive = [];
+		foreach ($books as $id => $ext) {
+			$zipPath = book_zip_filename($this->dbh, $id, $ext === 'fb2' ? 0 : 1);
+			if ($zipPath !== '') {
+				$byArchive[$zipPath][] = $id;
 			}
 		}
-		$zip->close();
+		$found = [];
+		foreach ($byArchive as $zipPath => $ids) {
+			$zip = new ZipArchive();
+			if ($zip->open($zipPath) !== true) {
+				continue;
+			}
+			$names = [];
+			foreach (array_chunk($ids, 1000) as $chunk) {
+				$names += $this->dbh->query("SELECT bookid, filename FROM libfilename WHERE bookid IN ("
+					. implode(',', $chunk) . ")")->fetchAll(PDO::FETCH_KEY_PAIR);
+			}
+			foreach ($ids as $id) {
+				foreach (["$id.{$books[$id]}", (string)($names[$id] ?? '')] as $name) {
+					if ($name !== '' && ($zip->locateName($name) !== false || $zip->locateName("$name.zip") !== false)) {
+						$found[] = $id;
+						break;
+					}
+				}
+			}
+			$zip->close();
+		}
 		return $found;
+	}
+
+	public function hasBookFile(int $id, string $ext): bool
+	{
+		return $this->availableBooks([$id => $ext]) !== [];
 	}
 
 	/** Downloads the book from the configured Flibusta mirror. */

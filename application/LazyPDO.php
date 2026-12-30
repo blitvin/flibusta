@@ -44,12 +44,34 @@ final class LazyPDO extends PDO
 		return $this->inner !== null;
 	}
 
+	/**
+	 * Bulk load with COPY, for imports that are too large for INSERT.
+	 * @param list<list<string|int|bool|null>> $rows
+	 */
+	public function copyRows(string $table, array $rows): void
+	{
+		if (!$rows) {
+			return;
+		}
+		$lines = array_map(static fn(array $r) => implode("\t", array_map(static fn($v) => match (true) {
+			$v === null  => '\\N',
+			is_bool($v)  => $v ? 't' : 'f',
+			default      => addcslashes((string)$v, "\\\t\n\r"),
+		}, $r)), $rows);
+		$pdo = $this->conn();
+		// The NULL marker goes into an E'' string of the COPY statement, hence twice the backslashes.
+		if (!$pdo instanceof Pdo\Pgsql || !$pdo->copyFromArray($table, $lines, "\t", '\\\\N')) {
+			throw new RuntimeException("COPY into $table failed");
+		}
+	}
+
 	/** The real connection, opened on first use. */
 	private function conn(): PDO
 	{
 		if ($this->inner === null) {
 			try {
-				$pdo = new PDO($this->dsn, $this->username, $this->password);
+				// connect(), unlike new PDO, returns the driver's class (copyRows() needs it).
+				$pdo = PDO::connect($this->dsn, $this->username, $this->password);
 				foreach ($this->attrs as $attribute => $value) {
 					$pdo->setAttribute($attribute, $value);
 				}

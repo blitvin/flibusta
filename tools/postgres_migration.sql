@@ -247,7 +247,7 @@ CREATE TABLE IF NOT EXISTS public.libraries (
     CONSTRAINT libraries_no_overlap EXCLUDE USING gist (int8range(start_id, end_id, '[]') WITH &&)
 );
 
--- Local books that Flibusta also has but that were not removed automatically;
+-- Books of additional libraries that Flibusta also has but that were not removed automatically;
 -- refilled by every duplicate computation. kind: 'md5' or 'title+author'.
 CREATE TABLE IF NOT EXISTS public.library_duplicates (
     bookid      BIGINT PRIMARY KEY REFERENCES public.local_books(bookid) ON DELETE CASCADE,
@@ -267,3 +267,94 @@ INSERT INTO public.libraries (name, type, dir, start_id, end_id, updated_at)
 
 -- Local book ids must stay inside the range of the local library.
 ALTER SEQUENCE public.local_book_id_seq MAXVALUE 14999999;
+
+-- ============================================================================
+-- Migration: INPX libraries (application/library/InpxLibrary.php)
+-- The inpx_* tables are the durable records of the imported books; like local_*
+-- they are copied into the lib* tables again after every dump import.
+-- ============================================================================
+
+ALTER TABLE public.libraries ADD COLUMN IF NOT EXISTS on_the_fly BOOLEAN NOT NULL DEFAULT FALSE;
+-- Choices of the last import: where the archives and the INPX came from.
+ALTER TABLE public.libraries ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}';
+
+-- Duplicates of any additional library, not of the local one only.
+ALTER TABLE public.library_duplicates DROP CONSTRAINT IF EXISTS library_duplicates_bookid_fkey;
+
+CREATE TABLE IF NOT EXISTS public.library_archives (
+    id         SERIAL PRIMARY KEY,
+    library_id INT NOT NULL REFERENCES public.libraries(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,                    -- path relative to the library directory
+    size       BIGINT NOT NULL DEFAULT 0,
+    infohash   VARCHAR(64),                      -- torrent it can be fetched from, NULL = none
+    file_index INT,                              -- its number in that torrent
+    file_hash  TEXT,                             -- hash of the whole file, if the torrent has one
+    piece_hash TEXT,                             -- fingerprint of the pieces lying inside the file
+    stored     BOOLEAN NOT NULL DEFAULT FALSE,   -- the file is in the library directory
+    owned      BOOLEAN NOT NULL DEFAULT FALSE,   -- downloaded by us, so we may delete it
+    current    BOOLEAN NOT NULL DEFAULT TRUE,    -- part of the latest source
+    UNIQUE (library_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS public.inpx_books (
+    bookid     BIGINT PRIMARY KEY,
+    library_id INT NOT NULL REFERENCES public.libraries(id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,                    -- LIBID, or archive/file.ext without one
+    title      VARCHAR(254) NOT NULL,
+    title1     VARCHAR(254) NOT NULL DEFAULT '',
+    lang       CHAR(3) NOT NULL DEFAULT '',
+    filetype   VARCHAR(10) NOT NULL,
+    filesize   BIGINT NOT NULL DEFAULT 0,
+    keywords   VARCHAR(255) NOT NULL DEFAULT '',
+    added_at   TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    rec_hash   CHAR(32) NOT NULL,                -- of the INPX record: tells whether it changed
+    hidden     BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE (library_id, source_key)
+);
+
+-- Where the file of a book is. Several rows when a newer torrent has repacked it.
+CREATE TABLE IF NOT EXISTS public.inpx_book_files (
+    bookid     BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    archive_id INT NOT NULL REFERENCES public.library_archives(id) ON DELETE CASCADE,
+    entry      TEXT NOT NULL,
+    PRIMARY KEY (bookid, archive_id)
+);
+CREATE INDEX IF NOT EXISTS idx_inpx_book_files_archive ON public.inpx_book_files(archive_id);
+
+CREATE TABLE IF NOT EXISTS public.inpx_book_authors (
+    bookid  BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    avtorid BIGINT NOT NULL,
+    pos     SMALLINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (bookid, avtorid)
+);
+CREATE INDEX IF NOT EXISTS idx_inpx_book_authors_avtorid ON public.inpx_book_authors(avtorid);
+
+CREATE TABLE IF NOT EXISTS public.inpx_book_genres (
+    bookid  BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    genreid BIGINT NOT NULL,
+    PRIMARY KEY (bookid, genreid)
+);
+CREATE INDEX IF NOT EXISTS idx_inpx_book_genres_genreid ON public.inpx_book_genres(genreid);
+
+CREATE TABLE IF NOT EXISTS public.inpx_book_series (
+    bookid  BIGINT NOT NULL REFERENCES public.inpx_books(bookid) ON DELETE CASCADE,
+    seqid   BIGINT NOT NULL,
+    seqnumb BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (bookid, seqid)
+);
+CREATE INDEX IF NOT EXISTS idx_inpx_book_series_seqid ON public.inpx_book_series(seqid);
+
+-- Series and genres unknown to Flibusta, like local_authors: one id space for all
+-- additional libraries.
+CREATE SEQUENCE IF NOT EXISTS public.local_series_id_seq START WITH 10000000;
+CREATE SEQUENCE IF NOT EXISTS public.local_genre_id_seq START WITH 10000000;
+CREATE TABLE IF NOT EXISTS public.local_series (
+    seqid   BIGINT PRIMARY KEY,
+    seqname VARCHAR(254) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.local_genres (
+    genreid   BIGINT PRIMARY KEY,
+    genrecode VARCHAR(45) NOT NULL,
+    genredesc VARCHAR(99) NOT NULL,
+    genremeta VARCHAR(45) NOT NULL
+);
