@@ -172,7 +172,8 @@ class InpxLibrary extends Library
 	 *
 	 * job:  {archives: {source: dir|torrent, torrent?, magnet?},
 	 *        inpx: {source: dir|upload|same|torrent, torrent?, magnet?},
-	 *        on_the_fly: bool, verify: bool}; torrent is a file name in workDir()
+	 *        on_the_fly: bool, verify: bool, editions: bool}; torrent is a file name in
+	 *        workDir(), editions - see editionSql()
 	 * plan: the job plus {list: archives, inpx_files: names to choose from,
 	 *        counts, download_bytes}
 	 */
@@ -334,12 +335,18 @@ class InpxLibrary extends Library
 		$sources = ['archives' => $plan['archives'], 'inpx' => $plan['inpx'] + ['file' => $inpx]];
 		$signature = hash_file('sha256', $path) . md5(json_encode(array_map(
 			static fn($a) => [$a['name'], $a['size'], $a['infohash'] ?? '', $a['stored']], $plan['list'])));
-		if (($this->settings()['signature'] ?? '') === $signature) {
+		// With other editions as duplicates the result depends on the other libraries too,
+		// so the same sources are worth another run.
+		$editions = !empty($plan['editions']);
+		if ($editions) {
+			$signature .= '|editions';
+		}
+		if (!$editions && ($this->settings()['signature'] ?? '') === $signature) {
 			$log('Ничего нового: этот INPX и эти архивы уже импортированы.');
 		} else {
-			$this->import($path, $plan['list'], $log);
+			$this->import($path, $plan['list'], $log, $editions);
 		}
-		$this->saveSettings(['sources' => $sources, 'signature' => $signature]);
+		$this->saveSettings(['sources' => $sources, 'signature' => $signature, 'editions' => $editions]);
 		@unlink($dir . 'plan.json');
 		@unlink($dir . 'job.json');
 		foreach (['upload.inpx', 'torrent.inpx'] as $f) {
@@ -377,15 +384,17 @@ class InpxLibrary extends Library
 	/**
 	 * Imports the INPX. $archives is what the source offers: the scanned directory or
 	 * the contents of a torrent, with `stored` telling whether the file is here.
+	 * @param bool $editions another edition in another library makes a book a duplicate
 	 * @return array<string,int> counters, see InpxImport
 	 */
-	public function import(string $inpxPath, array $archives, callable $log): array
+	public function import(string $inpxPath, array $archives, callable $log, bool $editions = false): array
 	{
-		$n = (new InpxImport($this->dbh, $this, $log))->run($inpxPath, $archives);
+		$n = (new InpxImport($this->dbh, $this, $log, $editions))->run($inpxPath, $archives);
 		$this->touch();
 		lib_generation_bump();
 		$log("Готово. Добавлено книг: {$n['added']}, изменено: {$n['updated']}, без изменений: {$n['unchanged']}, "
-			. "уже есть в других библиотеках: {$n['known']}, скрыто: {$n['hidden']}, нет файла в архиве: {$n['nofile']}, "
+			. "уже есть в других библиотеках: {$n['known']}" . ($editions ? " (из них другие издания: {$n['editions']})" : '') . ", скрыто: {$n['hidden']}"
+			. ($n['still_hidden'] > 0 ? " (и {$n['still_hidden']} скрыто раньше)" : '') . ", нет файла в архиве: {$n['nofile']}, "
 			. "записей без архива: {$n['noarchive']}");
 		return $n;
 	}
@@ -411,6 +420,37 @@ class InpxLibrary extends Library
 			UNION SELECT c.ref, c.bookid, c.ext FROM c JOIN libavtor a USING (bookid) JOIN libavtorname n USING (avtorid)
 				WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(c.authors::jsonb) x(a)
 					WHERE lower(n.lastname) = lower(x.a->>0) OR strpos(lower(n.lastname), lower(x.a->>0)) > 0)";
+	}
+
+	/**
+	 * Books of the catalogue that are the same work in another file: same title and
+	 * author, any size and format. Without the size to confirm it, the rest is compared
+	 * more strictly than in sameBookSql(): numbers in the subtitle ("Том 2"), language
+	 * and the author's first name must agree, and the author must be known.
+	 *
+	 * @param string $books SQL of a relation (ref, title, title1, lang, authors as JSON)
+	 * @param string $where condition on libbook b
+	 */
+	public static function editionSql(string $books, string $where): string
+	{
+		$title = static fn(string $s) => "regexp_replace(replace(lower($s), 'ё', 'е'), '[^[:alnum:]]+', '', 'g')";
+		$name = static fn(string $s) => "btrim(replace(lower($s), 'ё', 'е'), ' .')";
+		// "Том 1", "Часть II", "Книга первая"; all other subtitles ("litres", "СИ") say
+		// nothing about the work.
+		$volume = static fn(string $s) => "CASE WHEN $s = '' THEN '' ELSE array_to_string(ARRAY(SELECT m[1] FROM regexp_matches(lower($s),
+				'([0-9]+|\\m[ivxlc]+\\M|\\m(?:перв|втор|трет|четв[её]р|пят|шест|седьм|восьм|девят|десят))', 'g') m), ',') END";
+		return "WITH s AS MATERIALIZED (SELECT q.ref, q.authors, lower(btrim(q.lang)) AS lang, " . $title('q.title') . " AS t, "
+				. $volume('q.title1') . " AS v FROM $books q),
+			b AS MATERIALIZED (SELECT b.bookid, lower(btrim(b.filetype)) AS ext, lower(btrim(b.lang)) AS lang, " . $title('b.title') . " AS t, "
+				. $volume('b.title1') . " AS v FROM libbook b WHERE b.deleted = '0' AND $where),
+			c AS MATERIALIZED (SELECT s.ref, s.authors, b.bookid, b.ext FROM s JOIN b USING (t, v)
+				WHERE s.t <> '' AND (s.lang = b.lang OR s.lang = '' OR b.lang = '')),
+			w AS MATERIALIZED (SELECT r.ref, " . $name('x.a->>0') . " AS last, " . $name('x.a->>1') . " AS first
+				FROM (SELECT DISTINCT ref, authors FROM c) r CROSS JOIN LATERAL jsonb_array_elements(r.authors::jsonb) x(a))
+			SELECT DISTINCT c.ref, c.bookid, c.ext FROM c JOIN libavtor a USING (bookid) JOIN libavtorname n USING (avtorid)
+				JOIN w ON w.ref = c.ref AND w.last = " . $name('n.lastname') . "
+			WHERE w.last <> '' AND w.last NOT LIKE 'неизвест%' AND (w.first = '') = (" . $name('n.firstname') . " = '')
+				AND (starts_with(w.first, " . $name('n.firstname') . ") OR starts_with(" . $name('n.firstname') . ", w.first))";
 	}
 
 	/* ------------------------------------------------------------ catalogue */

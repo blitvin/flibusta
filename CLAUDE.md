@@ -158,6 +158,12 @@ All page requests are rewritten by the web server to `application/public/index.p
     ids do not follow archives. `book_meta()` carries archive and entry, and
     `book_zip_filename()` falls back to it for ids from `LOCAL_ID_BASE`.
   - `libbook.md5` holds the text `inpx:<bookid>`, since it is unique and INPX has none.
+  - What counts as "another library already has it" (only if that file is really here):
+    `sameBookSql()` (format, exact size, title, author) and, when the administrator
+    ticks it, also `editionSql()` (any size and format; subtitle numbers, language and
+    first name must agree). The choice is `libraries.settings.editions`. New duplicates
+    are not imported, earlier ones are hidden (`inpx_books.hidden`), never deleted, and
+    not if a reader uses them; an import without the option restores them.
   - `library_archives.owned` = we downloaded it. Only such files may ever be deleted.
   - `tools/torrent.py` (libtorrent) does everything BitTorrent. Archives are fetched by
     `tools/library_download.php`, which has its own lock per library, may run for days

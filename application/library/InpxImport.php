@@ -9,15 +9,16 @@
  */
 class InpxImport
 {
-	/** @var array{total:int, deleted:int, noarchive:int, nofile:int, known:int, added:int, updated:int, unchanged:int, hidden:int} */
-	private array $n = ['total' => 0, 'deleted' => 0, 'noarchive' => 0, 'nofile' => 0, 'known' => 0,
-		'added' => 0, 'updated' => 0, 'unchanged' => 0, 'hidden' => 0];
+	/** @var array{total:int, deleted:int, noarchive:int, nofile:int, known:int, editions:int, added:int, updated:int, unchanged:int, hidden:int, still_hidden:int} */
+	private array $n = ['total' => 0, 'deleted' => 0, 'noarchive' => 0, 'nofile' => 0, 'known' => 0, 'editions' => 0,
+		'added' => 0, 'updated' => 0, 'unchanged' => 0, 'hidden' => 0, 'still_hidden' => 0];
 
 	/** @param callable(string):void $log */
 	public function __construct(
 		private readonly LazyPDO $dbh,
 		private readonly InpxLibrary $library,
-		private $log
+		private $log,
+		private readonly bool $editions = false   // see InpxLibrary::editionSql()
 	) {
 	}
 
@@ -40,6 +41,7 @@ class InpxImport
 			$this->checkEntries($archives);
 			$this->compare();
 			$this->skipKnownElsewhere();
+			$this->countChanges();
 			$this->assignIds();
 			($this->log)('Запись в каталог...');
 			$dbh->beginTransaction();
@@ -152,6 +154,7 @@ class InpxImport
 				FROM inpx_st_rec ORDER BY key, archive, n;
 			CREATE TEMP TABLE inpx_st_book AS SELECT DISTINCT ON (r.key) r.key, r.n, r.ext, r.filetype, r.title, r.title1, r.lang, r.size,
 					r.keywords, r.added, r.authors, r.genres, NULL::bigint AS bookid, FALSE AS is_new, FALSE AS changed,
+					FALSE AS hidden, FALSE AS duplicate,
 					md5(concat_ws(chr(4), r.filetype, r.title, r.title1, r.lang, r.size, r.keywords, r.added, r.authors, r.genres, s.list)) AS rec_hash
 				FROM inpx_st_rec r LEFT JOIN (SELECT key, string_agg(series || chr(5) || serno, chr(4) ORDER BY lower(series)) AS list
 					FROM inpx_st_series GROUP BY key) s ON s.key = r.key
@@ -214,25 +217,41 @@ class InpxImport
 
 	private function compare(): void
 	{
-		$this->dbh->exec("UPDATE inpx_st_book s SET bookid = b.bookid, changed = (b.rec_hash <> s.rec_hash OR b.hidden)
+		$this->dbh->exec("UPDATE inpx_st_book s SET bookid = b.bookid, changed = (b.rec_hash <> s.rec_hash OR b.hidden), hidden = b.hidden
 				FROM inpx_books b WHERE b.library_id = {$this->library->id} AND b.source_key = s.key;
 			UPDATE inpx_st_book SET is_new = TRUE WHERE bookid IS NULL");
-		$c = $this->dbh->query("SELECT COUNT(*) FILTER (WHERE changed) AS updated,
-			COUNT(*) FILTER (WHERE NOT changed AND NOT is_new) AS unchanged FROM inpx_st_book")->fetch(PDO::FETCH_OBJ);
-		$this->n['updated'] = (int)$c->updated;
-		$this->n['unchanged'] = (int)$c->unchanged;
 	}
 
-	/** A new book that another library can already serve is not imported. */
+	private function countChanges(): void
+	{
+		$c = $this->dbh->query("SELECT COUNT(*) FILTER (WHERE changed) AS updated,
+			COUNT(*) FILTER (WHERE NOT changed AND NOT is_new AND NOT duplicate) AS unchanged,
+			COUNT(*) FILTER (WHERE duplicate AND hidden) AS still_hidden FROM inpx_st_book")->fetch(PDO::FETCH_OBJ);
+		$this->n['updated'] = (int)$c->updated;
+		$this->n['unchanged'] = (int)$c->unchanged;
+		$this->n['still_hidden'] = (int)$c->still_hidden;
+	}
+
+	/**
+	 * A new book that another library can already serve is not imported. With $editions
+	 * that includes other editions, and books imported earlier are hidden for the same
+	 * reason - except those a reader has in favorites or has begun to read. They are
+	 * hidden, not deleted, so an import without $editions brings them back.
+	 */
 	private function skipKnownElsewhere(): void
 	{
 		$dbh = $this->dbh;
-		$dbh->exec("CREATE TEMP TABLE inpx_st_known AS " . InpxLibrary::sameBookSql(
-			"(SELECT key AS ref, ext, size, title, title1, authors FROM inpx_st_book WHERE is_new)",
-			"b.bookid NOT BETWEEN {$this->library->startId} AND {$this->library->endId}"));
+		$elsewhere = "b.bookid NOT BETWEEN {$this->library->startId} AND {$this->library->endId}";
+		$dbh->exec("CREATE TEMP TABLE inpx_st_known AS SELECT ref, bookid, ext, FALSE AS edition FROM (" . InpxLibrary::sameBookSql(
+			"(SELECT key AS ref, ext, size, title, title1, authors FROM inpx_st_book" . ($this->editions ? '' : ' WHERE is_new') . ")", $elsewhere) . ") x");
+		if ($this->editions) {
+			($this->log)('Поиск других изданий в остальных библиотеках...');
+			$dbh->exec("INSERT INTO inpx_st_known SELECT ref, bookid, ext, TRUE FROM (" . InpxLibrary::editionSql(
+				"(SELECT key AS ref, title, title1, lang, authors FROM inpx_st_book)", $elsewhere) . ") x");
+		}
 		try {
 			foreach (library_all($dbh) as $other) {
-				$books = $dbh->query("SELECT bookid, ext FROM inpx_st_known WHERE bookid BETWEEN {$other->startId} AND {$other->endId}")
+				$books = $dbh->query("SELECT DISTINCT bookid, ext FROM inpx_st_known WHERE bookid BETWEEN {$other->startId} AND {$other->endId}")
 					->fetchAll(PDO::FETCH_KEY_PAIR);
 				if (!$books) {
 					continue;
@@ -240,9 +259,20 @@ class InpxImport
 				($this->log)("Проверка книг, которые есть в библиотеке «{$other->name}»: " . count($books));
 				$dbh->exec("CREATE TEMP TABLE inpx_st_here (bookid bigint)");
 				$dbh->copyRows('inpx_st_here', array_map(static fn($id) => [$id], $other->availableBooks($books)));
-				$this->n['known'] += (int)$dbh->exec("DELETE FROM inpx_st_book s USING inpx_st_known k JOIN inpx_st_here h USING (bookid)
-					WHERE k.ref = s.key");
-				$dbh->exec("DROP TABLE pg_temp.inpx_st_here");
+				$dbh->exec("DELETE FROM inpx_st_known k WHERE bookid BETWEEN {$other->startId} AND {$other->endId}
+						AND NOT EXISTS (SELECT 1 FROM inpx_st_here h WHERE h.bookid = k.bookid);
+					DROP TABLE pg_temp.inpx_st_here");
+			}
+			$c = $dbh->query("WITH k AS (SELECT ref, bool_and(edition) AS edition FROM inpx_st_known GROUP BY ref),
+					d AS (DELETE FROM inpx_st_book s USING k WHERE k.ref = s.key AND s.is_new RETURNING k.edition)
+				SELECT COUNT(*) AS known, COUNT(*) FILTER (WHERE edition) AS editions FROM d")->fetch(PDO::FETCH_OBJ);
+			$this->n['known'] = (int)$c->known;
+			$this->n['editions'] = (int)$c->editions;
+			if ($this->editions) {
+				$used = implode(' UNION ', array_map(static fn(string $t) => "SELECT bookid FROM $t WHERE bookid IS NOT NULL",
+					['fav', 'progress', 'epub_progress', 'djvu_progress'])) . " UNION SELECT last_book FROM user_settings WHERE last_book IS NOT NULL";
+				$dbh->exec("UPDATE inpx_st_book s SET duplicate = TRUE, changed = FALSE
+					WHERE NOT s.is_new AND s.key IN (SELECT ref FROM inpx_st_known) AND (s.hidden OR s.bookid NOT IN ($used))");
 			}
 		} finally {
 			$dbh->exec("DROP TABLE pg_temp.inpx_st_known; DROP TABLE IF EXISTS pg_temp.inpx_st_here");
@@ -308,12 +338,13 @@ class InpxImport
 				SELECT b.bookid, a.id, f.entry FROM inpx_st_book b JOIN inpx_st_file f ON f.key = b.key JOIN inpx_st_archive a ON a.n = f.archive
 				ON CONFLICT (bookid, archive_id) DO UPDATE SET entry = EXCLUDED.entry WHERE inpx_book_files.entry <> EXCLUDED.entry");
 
-		// Books the INPX no longer lists stay as long as their file can be had.
+		// Books the INPX no longer lists stay as long as their file can be had; duplicates go.
 		$dbh->exec("CREATE TEMP TABLE inpx_st_gone ON COMMIT DROP AS SELECT b.bookid FROM inpx_books b
 			WHERE b.library_id = $lib AND NOT b.hidden
 				AND NOT EXISTS (SELECT 1 FROM inpx_st_book s WHERE s.bookid = b.bookid)
 				AND NOT EXISTS (SELECT 1 FROM inpx_book_files f JOIN library_archives a ON a.id = f.archive_id
-					WHERE f.bookid = b.bookid AND (a.stored OR (a.current AND a.infohash IS NOT NULL)))");
+					WHERE f.bookid = b.bookid AND (a.stored OR (a.current AND a.infohash IS NOT NULL)))
+			UNION SELECT bookid FROM inpx_st_book WHERE duplicate AND NOT hidden");
 		$this->n['hidden'] = (int)$dbh->exec("UPDATE inpx_books SET hidden = TRUE WHERE bookid IN (SELECT bookid FROM inpx_st_gone)");
 
 		// The catalogue: changed books are written anew.

@@ -173,7 +173,7 @@ function library_form_fields(?Library $l): string {
 }
 
 /** Where the archives and the INPX come from. $s: the choices to start with. */
-function library_sources_fields(array $s, bool $onTheFly, bool $again): string {
+function library_sources_fields(array $s, bool $onTheFly, bool $again, bool $editions): string {
 	$archives = $s['archives']['source'] ?? 'dir';
 	$inpx = $s['inpx']['source'] ?? 'dir';
 	$radio = static fn(string $name, string $value, string $label, bool $on) =>
@@ -199,7 +199,13 @@ function library_sources_fields(array $s, bool $onTheFly, bool $again): string {
 		. $radio('mode', 'fly', 'не скачивать архивы, получать каждую книгу из торрента, когда её открывают', $onTheFly)
 		. ($again ? "<div class='form-check mt-2'><input class='form-check-input' type='checkbox' name='verify' id='verify'>"
 			. "<label class='form-check-label' for='verify'>Проверить контрольные суммы уже скачанных архивов (долго: читаются все файлы)</label></div>" : '')
-		. "</fieldset>";
+		. "</fieldset>"
+		. "<fieldset class='mb-3'><legend class='fs-6 fw-bold'>Дубликаты</legend>"
+		. "<div class='form-check'><input class='form-check-input' type='checkbox' name='editions' id='editions' aria-describedby='editions_help'" . ($editions ? ' checked' : '') . ">"
+		. "<label class='form-check-label' for='editions'>Считать дубликатами книги с тем же названием и автором, но другого размера или формата</label></div>"
+		. "<div class='form-text' id='editions_help'>Если такая книга есть в архивах другой библиотеки, она не импортируется"
+		. ($again ? ', а импортированная раньше скрывается, кроме книг, которые есть в избранном или которые кто-то читает. Снимите отметку и повторите импорт, чтобы вернуть скрытые' : '')
+		. ". Без отметки пропускаются только книги, у которых совпадают ещё и формат с размером. Разные тома и переводы на другие языки дубликатами не считаются.</div></fieldset>";
 }
 
 function library_create_card(PDO $dbh): void {
@@ -220,18 +226,21 @@ function library_create_card(PDO $dbh): void {
 		. "<div class='mb-3'><label class='form-label' for='range'>Сколько номеров книг отвести</label>"
 		. "<input class='form-control' type='number' id='range' name='range' min='1000' max='100000000' required value='" . $old('range', (string)$range) . "'>"
 		. "<div class='form-text'>Изменить потом нельзя. Возьмите с запасом на пополнения.</div></div>"
-		. library_sources_fields([], false, false)
+		. library_sources_fields([], false, false, isset($_POST['editions']))
 		. "<button class='btn btn-primary' type='submit'>Создать и посмотреть, что будет импортировано</button></form></details>");
 }
 
 function library_import_card(InpxLibrary $l): void {
 	global $webroot;
-	$sources = $l->settings()['sources'] ?? [];
+	$settings = $l->settings();
+	$sources = $settings['sources'] ?? [];
+	// A form sent with a mistake is shown again as it was; otherwise the last import decides.
+	$editions = isset($_POST['archives']) ? isset($_POST['editions']) : !empty($settings['editions']);
 	library_card($sources ? 'Повторный импорт' : 'Импорт', "<details" . ($sources && !isset($_POST['archives']) ? '' : ' open') . "><summary>"
-		. ($sources ? 'Обновить библиотеку из новой версии INPX или торрента, сменить способ хранения' : 'Указать источники') . "</summary>"
+		. ($sources ? 'Обновить библиотеку из новой версии INPX или торрента, сменить способ хранения или отношение к дубликатам' : 'Указать источники') . "</summary>"
 		. ($sources ? "<p class='mt-2 mb-0'>Уже импортированные книги сохраняют номера, избранное и позиции чтения. Архивы с тем же именем и размером не скачиваются заново.</p>" : '')
 		. "<form method='POST' action='$webroot/libraries/analyse' enctype='multipart/form-data' class='mt-3 library-sources' style='max-width:45rem'>"
-		. library_form_fields($l) . library_sources_fields($sources, $l->onTheFly, (bool)$sources)
+		. library_form_fields($l) . library_sources_fields($sources, $l->onTheFly, (bool)$sources, $editions)
 		. "<button class='btn btn-primary' type='submit'>Анализ</button></form></details>");
 }
 
@@ -261,6 +270,8 @@ function library_plan_card(InpxLibrary $l): bool {
 				. h(diskcache_human($free)) . '. Архивы, все книги которых уже есть в других библиотеках, не скачиваются.</p>'
 				. ($free < $plan['download_bytes'] ? "<div class='alert alert-warning'>Места может не хватить.</div>" : '');
 	}
+	$html .= '<p>Книги с тем же названием и автором, но другого размера или формата: <b>'
+		. (!empty($plan['editions']) ? 'считаются дубликатами' : 'импортируются') . '</b>.</p>';
 	$options = '';
 	foreach ($plan['inpx_files'] as $f) {
 		$options .= "<option value='" . h($f) . "'>" . h($f === 'upload.inpx' ? 'загруженный файл' : $f) . "</option>";
