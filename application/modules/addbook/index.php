@@ -58,7 +58,7 @@ echo <<< __HTML
   <label class='form-label'><b>2. Авторы</b></label>
   <div id='authorChips' class='mb-2'></div>
   <input type='text' class='form-control' id='authorSearch' placeholder='Начните вводить имя автора (опечатки допустимы)…' autocomplete='off'>
-  <div id='authorResults' class='list-group position-relative' style='z-index:10;'></div>
+  <div id='authorResults' class='list-group position-relative' style='z-index:10; max-height:24rem; overflow-y:auto;'></div>
   <div class='mt-2'>
     <button type='button' class='btn btn-outline-secondary btn-sm' id='newAuthorToggle'>+ Новый автор</button>
     <div id='newAuthorForm' class='row g-2 mt-1 d-none'>
@@ -155,12 +155,13 @@ echo <<< __HTML
       fetch(base + '/authorsearch?q=' + encodeURIComponent(q))
         .then(function(r) { return r.json(); })
         .then(function(d) {
+          if (q !== search.value.trim()) return; // answer to an older query
           results.innerHTML = '';
           (d.results || []).forEach(function(a) {
             const it = document.createElement('a');
             it.href = '#';
             it.className = 'list-group-item list-group-item-action py-1';
-            it.innerHTML = esc(a.name) + " <span class='text-muted'>(" + a.cnt + " кн." + (a.local ? ', локальный' : '') + ")</span>";
+            it.innerHTML = esc(a.name) + " <span class='text-muted'>(" + (a.cnt ? a.cnt + " кн." : "нет книг") + (a.local ? ', локальный' : '') + ")</span>";
             it.addEventListener('click', function(e) {
               e.preventDefault();
               if (!authors.some(function(x) { return x.id === a.id; })) { authors.push({id: a.id, name: a.name}); sync(); }
@@ -168,6 +169,12 @@ echo <<< __HTML
             });
             results.appendChild(it);
           });
+          if (d.total > (d.results || []).length) {
+            const more = document.createElement('div');
+            more.className = 'list-group-item py-1 text-muted';
+            more.textContent = 'Показано ' + d.results.length + ' из ' + d.total + ' — уточните имя';
+            results.appendChild(more);
+          }
           if ((d.results || []).length === 0) {
             results.innerHTML = "<div class='list-group-item py-1 text-muted'>Совпадений нет — добавьте нового автора</div>";
           }
